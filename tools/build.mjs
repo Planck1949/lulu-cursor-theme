@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 
 import { cursors, themeMeta } from '../src/theme/cursors.mjs';
 import { defs, svgDoc } from '../src/theme/parts.mjs';
+import { luluDefs } from '../src/theme/lulu.mjs';
 import { alphaAt, analyze, rasterize } from './lib/render.mjs';
 import { buildAni, buildCur } from './lib/cur.mjs';
 import { encodePng } from './lib/png.mjs';
@@ -40,7 +41,7 @@ function writeFile(dest, data) {
 }
 
 function renderFrame(state, frame, size) {
-  const svg = svgDoc(state.draw(frame), size);
+  const svg = svgDoc(luluDefs() + state.draw(frame), size);
   const img = rasterize(svg, size);
   return {
     ...img,
@@ -199,7 +200,7 @@ function buildSheet() {
     body += `<g transform="translate(${offsetX} ${offsetY}) scale(${scale})">${state.draw(0)}</g>`;
   });
 
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${defs()}${body}</svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${defs()}${luluDefs()}${body}</svg>`;
   const img = rasterize(svg, width);
   writeFile(path.join(ROOT, 'docs', 'preview.png'), encodePng(img));
   return { width, height };

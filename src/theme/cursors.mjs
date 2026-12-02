@@ -1,404 +1,261 @@
-// 「水豚噜噜・鼠标指针主题」—— 全部光标状态定义
+// 「水豚噜噜・鼠标指针主题」—— 按原帖 15 格海报 1:1 复刻的状态定义
 //
-// 每个状态：
-//   id           内部标识
-//   label        中文名（与系统设置里的光标名称对应）
-//   windowsRole  Windows 注册表 HKCU\Control Panel\Cursors 下的键名
-//   macIdentifier macOS / Mousecape 使用的光标标识符
-//   hotspot      [x, y] 热区，设计空间（32 x 32）坐标，构建时按尺寸等比缩放
-//   frames       帧数（1 = 静态光标 .cur，>1 = 动画光标 .ani）
-//   rate         动画帧间隔，单位 1/60 秒（仅 frames > 1 有效）
-//   draw(i)      返回第 i 帧的 SVG 内容
+// 原帖（作者：迷途）的 15 个状态与动作：
+//   1 正常选择：噜噜趴在箭头上      2 帮助选择：小箭头 + 问号 + 噜噜
+//   3 后台运行：小箭头 + 半圆环 + 噜噜   4 忙碌等待：噜噜蜷在大圆环里
+//   5 精确选择：细十字 + 噜噜        6 文本选择：大 I + 噜噜
+//   7 手写输入：噜噜握笔            8 不可用：禁止符号 + 噜噜
+//   9 垂直调整：上下箭头 + 噜噜      10 水平调整：左右箭头 + 噜噜
+//   11 对角调整↘                   12 对角调整↗
+//   13 移动：四向箭头 + 噜噜         14 链接选择：白色小手 + 噜噜
+//   15 复制备用：小箭头 + 小噜噜
+// 另外补了 Windows 10+ 才有的「位置选择 / 个人选择」两个状态。
 
-import { P } from './palette.mjs';
 import {
-  circle,
-  dot,
-  ellipse,
-  face,
-  orbit,
-  path,
-  rect,
-  renderEl,
-  union,
-  withShadow,
-} from './parts.mjs';
+  arrowGlyph,
+  body,
+  crossGlyph,
+  doubleArrowGlyph,
+  handGlyph,
+  head,
+  ibeamGlyph,
+  moveGlyph,
+  noGlyph,
+  penGlyph,
+  questionGlyph,
+  ringGlyph,
+} from './lulu.mjs';
 
-// 「正常选择」箭头的轮廓：左上角就是热区顶点
-const ARROW_MAIN =
-  'M 3.2 2.2 L 3.2 23.6 L 8.5 18.9 L 11.7 26.1 L 15.5 24.4 L 12.3 17.4 L 18.9 17 Z';
-
-// 箭头背部的一对耳朵（沿箭头上边缘，外法线方向是右上）
-const ARROW_EARS = [
-  ellipse(7.9, 4.8, 1.5, 1.9, 43),
-  ellipse(11.3, 8.0, 1.5, 1.9, 43),
-];
-
-const arrowEarDecor =
-  renderEl(ellipse(7.9, 4.8, 0.62, 0.85, 43, { fill: P.blush, opacity: 0.5 })) +
-  renderEl(ellipse(11.3, 8.0, 0.62, 0.85, 43, { fill: P.blush, opacity: 0.5 }));
-
-const arrowEdgeGloss = renderEl(
-  path('M 4.9 5.4 L 4.9 20.4', {
-    fill: 'none',
-    stroke: P.white,
-    'stroke-width': 1.05,
-    'stroke-linecap': 'round',
-    opacity: 0.45,
-  }),
-);
-
-/** 噜噜化身的小箭头（正常选择 / 备用选择的底稿） */
-function luluArrow({ ears = true, gloss = true } = {}) {
+/** 坐着的噜噜（身子 + 头） */
+function sitting(cx, cy, r, opt = {}) {
+  const { eyes = 'dot', mouth = 'smile', headDy = -r * 0.95 } = opt;
   return (
-    union([path(ARROW_MAIN), ...(ears ? ARROW_EARS : [])], { sw: 1.75 }) +
-    (ears ? arrowEarDecor : '') +
-    (gloss ? arrowEdgeGloss : '')
+    body({ cx, cy: cy + r * 0.25, r, pose: 'sit' }) +
+    head({ cx, cy: cy + headDy, r: r * 0.95, eyes, mouth })
   );
 }
 
-/** 双头箭头（上下 / 左右 / 对角调整大小、移动） */
-function doubleArrow(rotate = 0, len = 1) {
-  const top = 16 - 12.05 * len;
-  const bottom = 16 + 12.05 * len;
-  const headHalf = 5.8;
-  const shaftHalf = 2.05;
-  const headDepth = 6.6;
-  const d =
-    `M 16 ${top} L ${16 - headHalf} ${top + headDepth} L ${16 - shaftHalf} ${top + headDepth} ` +
-    `L ${16 - shaftHalf} ${bottom - headDepth} L ${16 - headHalf} ${bottom - headDepth} ` +
-    `L 16 ${bottom} L ${16 + headHalf} ${bottom - headDepth} L ${16 + shaftHalf} ${bottom - headDepth} ` +
-    `L ${16 + shaftHalf} ${top + headDepth} L ${16 + headHalf} ${top + headDepth} Z`;
-  const body = union([path(d)], { sw: 1.6 });
-  return rotate
-    ? `<g transform="rotate(${rotate} 16 16)">${body}</g>`
-    : body;
+/** 趴着的噜噜（横向） */
+function lying(cx, cy, r, opt = {}) {
+  const { eyes = 'dot', mouth = 'smile', flip = false } = opt;
+  const hx = flip ? cx - r * 0.55 : cx + r * 0.55;
+  return (
+    body({ cx, cy, r, pose: 'lie', flip }) +
+    head({ cx: hx, cy: cy - r * 0.55, r: r * 0.78, eyes, mouth })
+  );
 }
 
-/** 24 帧内「忙碌」旋转的三个小点 */
-function spin(cx, cy, radius, frame, frames, count = 3, dotR = 1.45, fill = P.furDark) {
-  return orbit(cx, cy, radius, frame, frames, count, dotR, fill);
+/** 站着的噜噜（侧身） */
+function standing(cx, cy, r, opt = {}) {
+  const { eyes = 'dot', mouth = 'smile' } = opt;
+  return (
+    body({ cx, cy: cy + r * 0.15, r, pose: 'stand' }) +
+    head({ cx, cy: cy - r * 0.72, r: r * 0.85, eyes, mouth })
+  );
+}
+
+/** 蜷成一团（忙碌/禁止用） */
+function curled(cx, cy, r, opt = {}) {
+  const { eyes = 'happy', mouth = 'smile' } = opt;
+  return (
+    body({ cx, cy, r, pose: 'curl' }) +
+    head({ cx, cy: cy - r * 0.1, r: r * 0.62, eyes, mouth })
+  );
 }
 
 export const cursors = [
-  // -------------------------------------------------------------------------
-  // 正常选择 —— 噜噜化身小箭头
-  // -------------------------------------------------------------------------
+  // 1 正常选择 —— 噜噜趴在箭头上
   {
     id: 'arrow',
     label: '正常选择',
     windowsRole: 'Arrow',
     macIdentifier: 'com.apple.cursor.coregraphics.arrow',
-    hotspot: [3.2, 2.4],
+    hotspot: [3.4, 2.4],
     frames: 1,
-    draw: () => withShadow(luluArrow()),
+    draw: () => arrowGlyph({ cx: 9.4, cy: 10.2, scale: 1.06 }) + lying(20.4, 17.6, 6.0),
   },
 
-  // -------------------------------------------------------------------------
-  // 帮助选择 —— 箭头 + 小问号气泡
-  // -------------------------------------------------------------------------
+  // 2 帮助选择 —— 小箭头 + 问号 + 噜噜
   {
     id: 'help',
     label: '帮助选择',
     windowsRole: 'Help',
     macIdentifier: 'com.apple.cursor.coregraphics.help',
-    hotspot: [2.9, 2.2],
+    hotspot: [3.2, 3.0],
     frames: 1,
     draw: () =>
-      withShadow(
-        `<g transform="translate(0.5 0.4) scale(0.84)">${luluArrow()}</g>` +
-          union([circle(23.1, 21.6, 5.6)], { fill: 'url(#creamGrad)', sw: 1.15 }) +
-          renderEl(
-            path(
-              'M 21.05 19.4 A 2.35 2.35 0 0 1 25.15 19.4 Q 25.1 22.4 23.4 22.9 L 23.4 23.3',
-              {
-                fill: 'none',
-                stroke: P.nose,
-                'stroke-width': 1.55,
-                'stroke-linecap': 'round',
-              },
-            ),
-          ) +
-          dot(23.4, 25.1, 0.98, P.nose),
-      ),
+      arrowGlyph({ cx: 8.2, cy: 8.6, scale: 0.74 }) +
+      questionGlyph(16.4, 7.4, 3.5) +
+      sitting(21.0, 20.4, 4.6),
   },
 
-  // -------------------------------------------------------------------------
-  // 后台运行 —— 箭头 + 转圈点点
-  // -------------------------------------------------------------------------
+  // 3 后台运行 —— 小箭头 + 半圆环 + 噜噜
   {
     id: 'appstarting',
     label: '后台运行',
     windowsRole: 'AppStarting',
     macIdentifier: 'com.apple.cursor.coregraphics.busybutclickable',
-    hotspot: [2.9, 2.2],
+    hotspot: [3.2, 3.0],
     frames: 8,
     rate: 6,
     draw: (i) =>
-      withShadow(
-        `<g transform="translate(0.4 0.4) scale(0.86)">${luluArrow()}</g>` +
-          union([circle(23.4, 23.2, 4.9)], { fill: 'url(#creamGrad)', sw: 1.0 }) +
-          spin(23.4, 23.2, 2.35, i, 8, 3, 1.05, P.furDark),
-      ),
+      arrowGlyph({ cx: 8.0, cy: 8.4, scale: 0.72 }) +
+      `<g transform="rotate(${i * 45} 17.4 8.4)">${ringGlyph(17.4, 8.4, 4.0, { width: 2.8, gapFrom: 20, gapTo: 110 })}</g>` +
+      sitting(20.6, 20.6, 4.6),
   },
 
-  // -------------------------------------------------------------------------
-  // 忙碌 —— 噜噜转圈
-  // -------------------------------------------------------------------------
+  // 4 忙碌等待 —— 噜噜蜷在大圆环里（环的缺口随帧旋转）
   {
     id: 'wait',
-    label: '忙碌',
+    label: '忙碌等待',
     windowsRole: 'Wait',
     macIdentifier: 'com.apple.cursor.coregraphics.busy',
     hotspot: [16, 16],
     frames: 8,
     rate: 6,
     draw: (i) =>
-      withShadow(face(16, 16, 6.9, { eyes: 'closed', blush: true, earSize: 0.44 })) +
-      spin(16, 16, 12.4, i, 8, 3, 1.5, P.furDark),
+      curled(16, 16.9, 5.4) +
+      `<g transform="rotate(${i * 45} 16 16)">${ringGlyph(16, 16, 11.4, { width: 4.2, gapFrom: 34, gapTo: 60 })}</g>`,
   },
 
-  // -------------------------------------------------------------------------
-  // 精确选择 —— 十字准星 + 噜噜的小鼻子
-  // -------------------------------------------------------------------------
+  // 5 精确选择 —— 细十字 + 噜噜
   {
     id: 'crosshair',
     label: '精确选择',
     windowsRole: 'Crosshair',
     macIdentifier: 'com.apple.cursor.coregraphics.crosshair',
-    hotspot: [16, 16],
+    hotspot: [10.6, 10.6],
     frames: 1,
-    draw: () =>
-      union(
-        [
-          rect(15.05, 3.4, 1.9, 9.6, 0.95),
-          rect(15.05, 19.0, 1.9, 9.6, 0.95),
-          rect(3.4, 15.05, 9.6, 1.9, 0.95),
-          rect(19.0, 15.05, 9.6, 1.9, 0.95),
-        ],
-        { fill: P.outline, stroke: P.cream, sw: 0.85 },
-      ) +
-      dot(16, 16, 2.0, P.cream) +
-      dot(16, 16, 1.1, P.nose),
+    draw: () => crossGlyph(10.6, 10.6, 15) + lying(21.4, 21.6, 5.4),
   },
 
-  // -------------------------------------------------------------------------
-  // 文本选择 —— I 形光标，噜噜乖乖守在旁边
-  // -------------------------------------------------------------------------
+  // 6 文本选择 —— 大 I + 噜噜
   {
     id: 'ibeam',
     label: '文本选择',
     windowsRole: 'IBeam',
     macIdentifier: 'com.apple.cursor.coregraphics.iBeam',
-    hotspot: [16, 15],
+    hotspot: [9.2, 16],
     frames: 1,
-    draw: () =>
-      withShadow(
-        union(
-          [
-            rect(14.65, 4.4, 2.7, 23.2, 1.35),
-            rect(10.2, 4.2, 11.6, 2.5, 1.25),
-            rect(10.2, 25.4, 11.6, 2.5, 1.25),
-          ],
-          { fill: P.outline, stroke: P.cream, sw: 0.8 },
-        ),
-      ) + face(23.2, 22.0, 4.3, { eyes: 'dot', earSize: 0.42, blush: true }),
+    draw: () => ibeamGlyph(9.2, 16, 21) + standing(21.6, 18.4, 5.0),
   },
 
-  // -------------------------------------------------------------------------
-  // 手写 —— 噜噜的小铅笔
-  // -------------------------------------------------------------------------
+  // 7 手写输入 —— 噜噜握笔
   {
     id: 'nwpen',
-    label: '手写',
+    label: '手写输入',
     windowsRole: 'NWPen',
     macIdentifier: 'com.apple.cursor.coregraphics.pen',
-    hotspot: [9.4, 9.4],
+    hotspot: [7.6, 24.4],
     frames: 1,
-    draw: () =>
-      withShadow(
-        `<g transform="rotate(135 16 16)">` +
-          union(
-            [
-              rect(13.4, 5.2, 5.2, 15.9, 0.7),
-              path('M 13.4 21.1 L 18.6 21.1 L 16 26.6 Z'),
-            ],
-            { fill: 'url(#creamGrad)', sw: 1.45 },
-          ) +
-          renderEl(rect(13.4, 5.2, 5.2, 3.6, 0.7, { fill: P.furMid, opacity: 0.95 })) +
-          renderEl(path('M 13.9 20.2 L 18.1 20.2 L 16 24.5 Z', { fill: P.nose })) +
-          `</g>`,
-      ),
+    draw: () => penGlyph(7.0, 25.0, 25.4, 6.2, { width: 2.6 }) + sitting(18.4, 20.0, 5.6),
   },
 
-  // -------------------------------------------------------------------------
-  // 不可用 —— 噜噜委屈：禁止符号
-  // -------------------------------------------------------------------------
+  // 8 不可用 —— 禁止符号 + 噜噜
   {
     id: 'no',
     label: '不可用',
     windowsRole: 'No',
     macIdentifier: 'com.apple.cursor.coregraphics.notallowed',
-    hotspot: [16, 15.6],
+    hotspot: [16, 16],
     frames: 1,
-    draw: () =>
-      withShadow(face(16, 15.4, 5.7, { eyes: 'squint', earSize: 0.42 })) +
-      renderEl(circle(16, 15.6, 10.3, { fill: 'none', stroke: 'url(#dangerGrad)', 'stroke-width': 2.7 })) +
-      renderEl(
-        path('M 8.55 8.15 L 23.45 23.05', {
-          fill: 'none',
-          stroke: 'url(#dangerGrad)',
-          'stroke-width': 2.7,
-          'stroke-linecap': 'round',
-        }),
-      ),
+    draw: () => noGlyph(16, 16, 10.9, 3.3) + curled(16, 17.2, 5.2, { eyes: 'squint' }),
   },
 
-  // -------------------------------------------------------------------------
-  // 垂直调整大小
-  // -------------------------------------------------------------------------
+  // 9 垂直调整 —— 上下箭头 + 噜噜
   {
     id: 'sizens',
-    label: '垂直调整大小',
+    label: '垂直调整',
     windowsRole: 'SizeNS',
     macIdentifier: 'com.apple.cursor.coregraphics.resizeupdown',
     hotspot: [16, 16],
     frames: 1,
-    draw: () => withShadow(doubleArrow(0, 1)) + face(16, 16, 3.4, { eyes: 'dot', earSize: 0.44 }),
+    draw: () => doubleArrowGlyph(10.4, 16, 25.2, 0, { width: 1.9, head: 3.2, headDepth: 2.9 }) + lying(21.6, 16.4, 5.2),
   },
 
-  // -------------------------------------------------------------------------
-  // 水平调整大小
-  // -------------------------------------------------------------------------
+  // 10 水平调整 —— 左右箭头 + 噜噜
   {
     id: 'sizewe',
-    label: '水平调整大小',
+    label: '水平调整',
     windowsRole: 'SizeWE',
     macIdentifier: 'com.apple.cursor.coregraphics.resizeleftright',
     hotspot: [16, 16],
     frames: 1,
-    draw: () => withShadow(doubleArrow(90, 1)) + face(16, 16, 3.4, { eyes: 'dot', earSize: 0.44 }),
+    draw: () => doubleArrowGlyph(16, 8.6, 27, 90, { width: 1.9, head: 3.2, headDepth: 2.9 }) + sitting(16, 22.6, 4.4),
   },
 
-  // -------------------------------------------------------------------------
-  // 对角线调整大小 1（西北 — 东南）
-  // -------------------------------------------------------------------------
+  // 11 对角调整 ↘ —— 斜向双头箭头 + 噜噜
   {
     id: 'sizenwse',
-    label: '对角线调整大小 1',
+    label: '对角调整 ↘',
     windowsRole: 'SizeNWSE',
     macIdentifier: 'com.apple.cursor.coregraphics.resizeupleftdownright',
-    hotspot: [16, 16],
+    hotspot: [15.2, 15.2],
     frames: 1,
-    draw: () => withShadow(doubleArrow(45, 0.82)) + face(16, 16, 3.4, { eyes: 'dot', earSize: 0.44 }),
+    draw: () => doubleArrowGlyph(15.2, 15.2, 27, 45, { width: 1.8, head: 3.0, headDepth: 2.8 }) + sitting(22.4, 23.0, 4.0),
   },
 
-  // -------------------------------------------------------------------------
-  // 对角线调整大小 2（东北 — 西南）
-  // -------------------------------------------------------------------------
+  // 12 对角调整 ↗ —— 另一条斜向 + 噜噜
   {
     id: 'sizenesw',
-    label: '对角线调整大小 2',
+    label: '对角调整 ↗',
     windowsRole: 'SizeNESW',
     macIdentifier: 'com.apple.cursor.coregraphics.resizeuprightdownleft',
     hotspot: [16, 16],
     frames: 1,
-    draw: () => withShadow(doubleArrow(-45, 0.82)) + face(16, 16, 3.4, { eyes: 'dot', earSize: 0.44 }),
+    draw: () => doubleArrowGlyph(15.2, 15.2, 27, 135, { width: 1.8, head: 3.0, headDepth: 2.8 }) + sitting(22.4, 8.6, 4.0),
   },
 
-  // -------------------------------------------------------------------------
-  // 移动 —— 四向箭头，中间是噜噜
-  // -------------------------------------------------------------------------
+  // 13 移动 —— 四向箭头 + 噜噜
   {
     id: 'sizeall',
     label: '移动',
     windowsRole: 'SizeAll',
     macIdentifier: 'com.apple.cursor.coregraphics.move',
-    hotspot: [16, 16],
+    hotspot: [12, 12],
     frames: 1,
-    draw: () =>
-      withShadow(doubleArrow(0, 0.78) + doubleArrow(90, 0.78)) +
-      face(16, 16, 3.5, { eyes: 'dot', earSize: 0.44 }),
+    draw: () => moveGlyph(12, 12, 19.5) + sitting(22.4, 23.4, 4.2),
   },
 
-  // -------------------------------------------------------------------------
-  // 备用选择 —— 向上箭头
-  // -------------------------------------------------------------------------
-  {
-    id: 'uparrow',
-    label: '备用选择',
-    windowsRole: 'UpArrow',
-    macIdentifier: 'com.apple.cursor.coregraphics.alias',
-    hotspot: [16, 4.2],
-    frames: 1,
-    draw: () =>
-      withShadow(
-        union(
-          [
-            path('M 16 3.6 L 6.4 14.4 L 12.6 14.4 L 12.6 26.9 L 19.4 26.9 L 19.4 14.4 L 25.6 14.4 Z'),
-            ellipse(11.1, 12.6, 1.5, 1.9, -32),
-            ellipse(20.9, 12.6, 1.5, 1.9, 32),
-          ],
-          { sw: 1.7 },
-        ),
-      ) +
-      renderEl(ellipse(12.3, 17.4, 1.5, 0.95, 0, { fill: P.blush, opacity: 0.8 })) +
-      renderEl(ellipse(19.7, 17.4, 1.5, 0.95, 0, { fill: P.blush, opacity: 0.8 })),
-  },
-
-  // -------------------------------------------------------------------------
-  // 链接选择 —— 小手手伸出来
-  // -------------------------------------------------------------------------
+  // 14 链接选择 —— 白色小手 + 噜噜
   {
     id: 'hand',
     label: '链接选择',
     windowsRole: 'Hand',
     macIdentifier: 'com.apple.cursor.coregraphics.pointinghand',
-    hotspot: [14.8, 4.6],
+    hotspot: [12.7, 8.9],
     frames: 1,
-    draw: () =>
-      withShadow(
-        union(
-          [
-            rect(9.8, 13.0, 12.8, 14.4, 5.7),
-            rect(12.6, 3.4, 4.4, 12.2, 2.2),
-            ellipse(9.5, 17.8, 2.5, 4.0, -22),
-            ellipse(20.9, 18.4, 2.4, 3.2, 6),
-          ],
-          { fill: 'url(#creamGrad)', sw: 1.5 },
-        ),
-      ) +
-      renderEl(ellipse(14.2, 20.2, 1.55, 1.35, 0, { fill: P.furMid, opacity: 0.9 })) +
-      renderEl(ellipse(18.1, 19.8, 1.35, 1.2, 0, { fill: P.furMid, opacity: 0.9 })) +
-      renderEl(ellipse(16.2, 24.2, 1.45, 1.15, 0, { fill: P.furMid, opacity: 0.9 })) +
-      renderEl(ellipse(14.8, 7.2, 1.15, 1.9, 0, { fill: P.blush, opacity: 0.35 })),
+    draw: () => handGlyph(12.4, 18.4, 1.15) + sitting(21.6, 11.4, 5.0),
   },
 
-  // -------------------------------------------------------------------------
-  // 位置选择 —— 噜噜地图钉（Windows 10 / 11）
-  // -------------------------------------------------------------------------
+  // 15 复制备用 —— 小箭头 + 小噜噜（原帖的「复制备用」）
+  {
+    id: 'uparrow',
+    label: '复制备用',
+    windowsRole: 'UpArrow',
+    macIdentifier: 'com.apple.cursor.coregraphics.alias',
+    hotspot: [5.0, 12.4],
+    frames: 1,
+    draw: () =>
+      arrowGlyph({ cx: 8.6, cy: 15.0, scale: 0.62 }) +
+      sitting(21.0, 21.6, 5.2) +
+      sitting(13.6, 25.0, 3.0, { headDy: -2.6 }),
+  },
+
+  // 16 位置选择 —— 噜噜地图钉（Windows 10+）
   {
     id: 'pin',
     label: '位置选择',
     windowsRole: 'Pin',
     macIdentifier: 'com.apple.cursor.coregraphics.pin',
-    hotspot: [16, 10.8],
+    hotspot: [16, 10.4],
     frames: 1,
     draw: () =>
-      withShadow(
-        union(
-          [
-            circle(16, 12.6, 6.4),
-            path('M 11.6 16.4 Q 16 19.6 16 28.2 Q 16 19.6 20.4 16.4 Z'),
-          ],
-          { sw: 1.55 },
-        ),
-      ) + face(16, 12.4, 4.2, { eyes: 'dot', earSize: 0.42, blush: true }),
+      sitting(16, 15.6, 5.4) +
+      `<g filter="url(#glyphShadow)">${renderPathPin(16, 8.2, 4.6)}</g>`,
   },
 
-  // -------------------------------------------------------------------------
-  // 个人选择 —— 噜噜站着（Windows 10 / 11）
-  // -------------------------------------------------------------------------
+  // 17 个人选择 —— 站着的噜噜（Windows 10+）
   {
     id: 'person',
     label: '个人选择',
@@ -406,13 +263,14 @@ export const cursors = [
     macIdentifier: 'com.apple.cursor.coregraphics.person',
     hotspot: [16, 10.4],
     frames: 1,
-    draw: () =>
-      withShadow(
-        union([rect(9.6, 17.2, 12.8, 10.8, 5.4)], { sw: 1.6 }) +
-          renderEl(ellipse(16, 23.0, 3.5, 3.1, 0, { fill: 'url(#creamGrad)', opacity: 0.95 })),
-      ) + face(16, 11.6, 4.4, { eyes: 'dot', earSize: 0.42, blush: true }),
+    draw: () => standing(16, 17.0, 7.0),
   },
 ];
+
+/** 位置选择的小圆点装饰 */
+function renderPathPin(cx, cy, r) {
+  return `<circle cx="${cx}" cy="${cy - r}" r="${r}" fill="none" stroke="#3A2317" stroke-width="1.6"/>`;
+}
 
 export const stateById = Object.fromEntries(cursors.map((c) => [c.id, c]));
 
@@ -420,7 +278,7 @@ export const themeMeta = {
   name: '水豚噜噜',
   fullName: '水豚噜噜・鼠标指针主题',
   author: '噜噜工作室',
-  version: '1.0.0',
+  version: '2.0.0',
   schemeName: '水豚噜噜',
-  description: '圆滚滚的水豚噜噜接管你的鼠标，17 种状态各有专属动作，Windows / macOS 双端可用。',
+  description: '按原帖 15 格海报复刻：金黄果冻质感的水豚噜噜 + 经典指针图形，17 种状态，Windows / macOS 双端可用。',
 };
