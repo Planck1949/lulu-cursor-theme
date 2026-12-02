@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>水豚噜噜・鼠标指针主题 · 预览</title>
+<style>
+  :root {
+    --ink: #3F2C1D;
+    --ink-soft: #7A6350;
+    --paper: #FDF8F0;
+    --card: #FFFFFF;
+    --line: #EBDCC7;
+    --accent: #C89A66;
+    --accent-deep: #A87843;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background:
+      radial-gradient(1200px 600px at 10% -10%, #FBEEDC 0%, transparent 60%),
+      radial-gradient(900px 500px at 100% 0%, #F6E7DA 0%, transparent 55%),
+      var(--paper);
+    color: var(--ink);
+    font-family: "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    padding: 48px 24px 80px;
+  }
+  .wrap { max-width: 1120px; margin: 0 auto; }
+  header { text-align: center; margin-bottom: 44px; }
+  .kicker {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-size: 13px; letter-spacing: .18em; color: var(--accent-deep);
+    background: #FFF3E2; border: 1px solid var(--line);
+    padding: 7px 16px; border-radius: 999px; margin-bottom: 20px;
+  }
+  h1 {
+    font-size: clamp(30px, 5vw, 44px);
+    margin: 0 0 14px; letter-spacing: .02em;
+  }
+  h1 em { font-style: normal; color: var(--accent-deep); }
+  .sub { color: var(--ink-soft); font-size: 16px; line-height: 1.8; margin: 0 auto; max-width: 640px; }
+  .badges { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 22px; }
+  .badge {
+    font-size: 13px; padding: 8px 14px; border-radius: 999px;
+    background: #fff; border: 1px solid var(--line); color: var(--ink-soft);
+    box-shadow: 0 2px 6px rgba(120, 90, 50, .05);
+  }
+  h2 { font-size: 20px; margin: 56px 0 6px; }
+  h2 .num { color: var(--accent); margin-right: 8px; }
+  .hint { color: var(--ink-soft); font-size: 14px; margin: 0 0 22px; }
+  .grid {
+    display: grid; gap: 16px;
+    grid-template-columns: repeat(auto-fill, minmax(212px, 1fr));
+  }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 20px;
+    padding: 16px 16px 14px; text-align: center;
+    box-shadow: 0 8px 20px rgba(140, 105, 60, .06);
+    transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+  }
+  .card:hover { transform: translateY(-3px); box-shadow: 0 14px 28px rgba(140, 105, 60, .14); border-color: #E0C9A6; }
+  .stage {
+    height: 116px; border-radius: 14px; display: grid; place-items: center;
+    background:
+      linear-gradient(45deg, #F7EFE2 25%, transparent 25%, transparent 75%, #F7EFE2 75%) 0 0/16px 16px,
+      linear-gradient(45deg, #F7EFE2 25%, #FFFBF4 25%, #FFFBF4 75%, #F7EFE2 75%) 8px 8px/16px 16px;
+    border: 1px solid #F1E5D2;
+  }
+  .stage img { width: 92px; height: 92px; image-rendering: auto; }
+  .sizes { display: flex; align-items: flex-end; justify-content: center; gap: 14px; margin-top: 10px; }
+  .sizes .small { width: 32px; height: 32px; }
+  .sizes span { font-size: 11px; color: #B6A08A; }
+  .name { margin-top: 10px; font-size: 15px; font-weight: 600; }
+  .role { font-size: 11.5px; color: var(--ink-soft); font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; margin-top: 3px; }
+  .tag {
+    display: inline-block; margin-top: 8px; font-size: 11px; padding: 3px 9px;
+    border-radius: 999px; background: #FFF3E2; color: var(--accent-deep); border: 1px solid #F0DFC6;
+  }
+  .cols { display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+  .panel {
+    background: #fff; border: 1px solid var(--line); border-radius: 20px; padding: 22px 24px;
+    box-shadow: 0 8px 20px rgba(140, 105, 60, .05);
+  }
+  .panel h3 { margin: 0 0 12px; font-size: 16px; display: flex; align-items: center; gap: 9px; }
+  .panel ol { margin: 0; padding-left: 20px; color: var(--ink-soft); font-size: 14px; line-height: 2; }
+  .panel code {
+    font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+    background: #FBF3E7; border: 1px solid #F0E3D2; border-radius: 6px;
+    padding: 1px 6px; font-size: 12.5px; color: #7A5334;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #F2E7D8; color: var(--ink-soft); }
+  th { color: var(--ink); font-weight: 600; }
+  footer { margin-top: 56px; text-align: center; color: #B09880; font-size: 13px; line-height: 2; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="kicker">🐹 水豚噜噜 · 桌面美化</div>
+    <h1>鼠标被<em>噜噜</em>接管啦</h1>
+    <p class="sub">一套围着噜噜圆滚滚形象设计的鼠标指针主题：每种系统状态都有自己的表情和动作，暖棕色 + 奶油白配色，浅色桌面与深色桌面上都清楚好认。</p>
+    <div class="badges">
+      <span class="badge">17 种光标状态</span>
+      <span class="badge">2 个动画光标</span>
+      <span class="badge">Windows / macOS 双端</span>
+      <span class="badge">32 / 48 / 64 多尺寸</span>
+      <span class="badge">双击即装，可一键还原</span>
+    </div>
+  </header>
+
+  <h2><span class="num">01</span>光标一览</h2>
+  <p class="hint">悬停可以看清 96px 放大版；带「动画」标签的会在这里循环播放真实帧。</p>
+  <div class="grid" id="grid"><!--CARDS--></div>
+
+  <h2><span class="num">02</span>怎么装</h2>
+  <p class="hint">两个平台都是双击一下就好，不需要装任何额外软件。</p>
+  <div class="cols">
+    <div class="panel">
+      <h3>🪟 Windows 10 / 11</h3>
+      <ol>
+        <li>解压后进入 <code>Windows</code> 文件夹</li>
+        <li>双击 <code>安装噜噜光标.bat</code></li>
+        <li>脚本会先校验 17 个光标文件，再写入注册表并立即生效</li>
+        <li>想换回去：双击 <code>卸载噜噜光标.bat</code></li>
+      </ol>
+    </div>
+    <div class="panel">
+      <h3>🍎 macOS</h3>
+      <ol>
+        <li>先装免费开源的 <code>Mousecape</code></li>
+        <li>进入 <code>macOS</code> 文件夹，双击 <code>安装噜噜光标.command</code></li>
+        <li>脚本会把 <code>水豚噜噜.cape</code> 放进 Mousecape 的主题目录并打开它</li>
+        <li>在 Mousecape 里选中「水豚噜噜」→ Apply</li>
+      </ol>
+    </div>
+  </div>
+
+  <h2><span class="num">03</span>技术规格</h2>
+  <div class="panel">
+    <table>
+      <tr><th>项目</th><th>说明</th></tr>
+      <tr><td>Windows 格式</td><td><code>.cur</code>（静态）+ <code>.ani</code>（RIFF/ACON 动画），32bpp BGRA 带 AND 掩码</td></tr>
+      <tr><td>内嵌尺寸</td><td>每个光标内含 32 / 48 / 64 三档，高分屏自动选用清晰版本</td></tr>
+      <tr><td>动画参数</td><td>忙碌 / 后台运行各 8 帧，帧间隔 6/60 秒，循环约 0.8 秒</td></tr>
+      <tr><td>热区</td><td>按设计稿等比缩放到每个尺寸，全部落在图形的不透明区域上</td></tr>
+      <tr><td>macOS 格式</td><td><code>.cape</code>（Mousecape 主题包，PNG 帧 + 热区 + 尺寸）</td></tr>
+      <tr><td>矢量源文件</td><td><code>src/theme/</code> 下的 SVG 生成器，一套代码同时产出两端资源</td></tr>
+    </table>
+  </div>
+
+  <footer>
+    水豚噜噜・鼠标指针主题 · 全部图形由 <code>src/theme</code> 中的矢量定义生成<br>
+    重新构建：<code>npm run build</code>
+  </footer>
+</div>
+<script>
+  const CARDS = /*__PAYLOAD__*/[];
+  const grid = document.getElementById('grid');
+  const html = CARDS.map((c) => {
+    const still = c.imgs.big;
+    const small = c.imgs.small;
+    return `<div class="card">
+      <div class="stage"><img data-role="${c.role}" src="${still}" width="92" height="92" alt="${c.label}"></div>
+      <div class="sizes"><img src="${still}" width="32" height="32" alt=""><span>32·64px</span><img class="small" src="${small}" width="32" height="32" alt=""></div>
+      <div class="name">${c.label}</div>
+      <div class="role">${c.role}${c.frames > 1 ? ' · ' + c.frames + ' 帧' : ''}</div>
+      ${c.frames > 1 ? '<span class="tag">动画光标</span>' : '<span class="tag">静态光标</span>'}
+    </div>`;
+  }).join('');
+  grid.innerHTML = html;
+
+  // 动画光标：按真实帧率播放
+  CARDS.filter((c) => c.frames > 1).forEach((c) => {
+    const img = grid.querySelector(`img[data-role="${c.role}"]`);
+    if (!img) return;
+    let i = 0;
+    const interval = Math.round(1000 * (c.rate / 60));
+    setInterval(() => {
+      i = (i + 1) % c.anim.length;
+      img.src = c.anim[i];
+    }, interval);
+  });
+</script>
+</body>
+</html>

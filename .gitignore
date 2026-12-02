@@ -1,0 +1,8 @@
+# 依赖与系统垃圾
+node_modules/
+npm-debug.log*
+
+# 系统文件
+Thumbs.db
+
+# 注意：dist/ 是可直接交付的成品，故意提交进仓库

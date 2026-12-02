@@ -1,0 +1,27 @@
+{
+  "name": "lulu-cursor-theme",
+  "version": "1.0.0",
+  "private": true,
+  "description": "水豚噜噜・鼠标指针主题 —— 17 种状态、含动画光标、Windows / macOS 双端的鼠标指针主题",
+  "type": "module",
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "verify": "node tools/verify.mjs",
+    "verify:win": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/verify.ps1",
+    "preview": "node -e \"require('child_process').exec('start \\\"\\\" dist/预览.html')\""
+  },
+  "keywords": [
+    "cursor",
+    "cursor-theme",
+    "waterbuck",
+    "capybara",
+    "windows",
+    "macos",
+    "mousecape"
+  ],
+  "author": "噜噜工作室",
+  "license": "MIT",
+  "devDependencies": {
+    "@resvg/resvg-js": "^2.6.2"
+  }
+}

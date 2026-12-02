@@ -1,0 +1,46 @@
+﻿水豚噜噜・鼠标指针主题 v1.0.0
+
+【这是什么】
+ 一套围着水豚噜噜形象设计的鼠标指针主题，共 17 种系统状态，
+ 忙碌 / 后台运行是 8 帧动画，Windows 和 macOS 都能用。
+
+【Windows 10 / 11】
+ 1. 进入 Windows 文件夹
+ 2. 双击「安装噜噜光标.bat」
+ 3. 脚本会先校验 17 个光标文件，再写入当前用户的光标设置并立即生效
+ 换回去：双击「卸载噜噜光标.bat」（会优先恢复到安装前的状态）
+ 注意：个别已经打开的程序需要重开一次才会用上新指针。
+
+【macOS】
+ 1. 先安装免费开源的 Mousecape：https://github.com/alexzielenski/Mousecape/releases
+ 2. 进入 macOS 文件夹，双击「安装噜噜光标.command」
+ 3. 在 Mousecape 里选中「水豚噜噜」→ Apply
+ 备注：macOS 从系统层面限制了光标替换，必须借助 Mousecape 这类工具；
+      如果双击后提示没有权限，在终端里执行：
+      chmod +x "安装噜噜光标.command"
+
+【其他工具 / 自定义】
+ macOS/光标PNG 里是全部状态的 PNG 帧（32px 与 64px，动画状态已拆帧），
+ 可以喂给其他光标工具，或者自己二次加工。
+
+【光标清单】
+  1. 正常选择（Arrow）
+  2. 帮助选择（Help）
+  3. 后台运行（AppStarting，8 帧动画）
+  4. 忙碌（Wait，8 帧动画）
+  5. 精确选择（Crosshair）
+  6. 文本选择（IBeam）
+  7. 手写（NWPen）
+  8. 不可用（No）
+  9. 垂直调整大小（SizeNS）
+ 10. 水平调整大小（SizeWE）
+ 11. 对角线调整大小 1（SizeNWSE）
+ 12. 对角线调整大小 2（SizeNESW）
+ 13. 移动（SizeAll）
+ 14. 备用选择（UpArrow）
+ 15. 链接选择（Hand）
+ 16. 位置选择（Pin）
+ 17. 个人选择（Person）
+
+【自定义修改】
+ 所有图形都在 src/theme 下的矢量定义里，改完执行 npm run build 重新生成。
