@@ -1,18 +1,15 @@
-"""高分辨率母版管线：干净抠图 → 去噪 → AI 超分 → 逐档降采样。
+"""高分辨率母版管线 v2：抠图 → 去噪 → AI 超分 → 母版级重算 alpha → 预乘降采样。
 
-针对当前产物的三个问题：
-  1. 白边：用「腐蚀 + 边缘去背景色污染」消除，而不是简单阈值
-  2. 色块 / 压缩黑点：NLM 去噪 + 中值滤波，去掉 JPEG 振铃
-  3. 不够高清：以最高分辨率素材为准，AI（EDSR x4）超分后再往下缩
-
-产物：
-  src/theme/masters/<Role>.png      母版（最长边 >= 256，带 alpha）
-  src/theme/derived/<Role>-N.png    各档位（从母版降采样）
-  src/theme/derived/<Role>.cur      多档位光标
+相比 v1 修掉的问题：
+  1. 桔子/细部被裁：裁剪框留足余量，不再切到头顶
+  2. 边缘毛刺：alpha 不再来自卡片级二值掩码（那样会把台阶放大 4 倍），
+     而是在超分后的母版上按「与背景的色差」重算，得到平滑的抗锯齿边
+  3. 白边：alpha 带一点内缩（距离变换），且降采样在「预乘 alpha」空间做，
+     不会把背景色混进边缘
 
 用法：
-  python tools/make_master.py Arrow ref1.jpg 275,560,780,930 0.6 12.7
-  python tools/make_master.py IBeam ref3.jpg card6 16 16
+  python tools/make_master.py Arrow ref1.jpg 260,520,790,940 0.6 12.7 1 left
+  python tools/make_master.py IBeam ref3.jpg card6 16 16 1 center
 """
 
 import os
@@ -37,10 +34,9 @@ CARD_ROWS = [(294, 627), (654, 987), (1014, 1347)]
 
 
 # ---------------------------------------------------------------------------
-# 抠图：返回 alpha（0-255 浮点）与已去掉背景污染的 RGB
+# 1) 前景掩码（卡片白底 / 主视觉米黄底都适用）
 # ---------------------------------------------------------------------------
-def matte(rgb, tol=60, erode=1.2):
-    """从四边泛洪背景 + 米黄判定；然后腐蚀 1.2px 去掉白边，再羽化 1px"""
+def foreground_mask(rgb, tol=58, min_area=40):
     h, w, _ = rgb.shape
     corners = np.concatenate([
         rgb[:10, :10].reshape(-1, 3), rgb[:10, -10:].reshape(-1, 3),
@@ -70,65 +66,157 @@ def matte(rgb, tol=60, erode=1.2):
                 stack.append((ny, nx))
 
     mask = (~outside).astype(np.uint8)
-
-    # 去掉零星噪点
     n, lab, stats, _ = cv2.connectedComponentsWithStats(mask, 8)
     if n > 1:
+        # 只保留「主图形」：最大连通域 + 与其包围盒相邻（4px 容差）的域
+        areas = stats[1:, cv2.CC_STAT_AREA]
+        main = 1 + int(np.argmax(areas))
+        mb = stats[main]
         keep = np.zeros_like(mask)
         for i in range(1, n):
-            if stats[i, cv2.CC_STAT_AREA] >= 48:
+            s_ = stats[i]
+            if i == main:
+                keep[lab == i] = 1
+            elif (s_[0] <= mb[0] + mb[2] + 4 and s_[0] + s_[2] >= mb[0] - 4
+                  and s_[1] <= mb[1] + mb[3] + 4 and s_[1] + s_[3] >= mb[1] - 4
+                  and s_[cv2.CC_STAT_AREA] >= min_area):
                 keep[lab == i] = 1
         mask = keep
-
-    # 腐蚀：把「与背景混合过」的最外层像素去掉 → 消除白边
-    if erode > 0:
-        k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
-        steps = max(1, int(round(erode)))
-        for _ in range(steps):
-            mask = cv2.erode(mask, k)
-
-    # ---- 母版是「卡片白底的 4× 放大」，白边只需腐蚀 2px（≈卡片 0.5px）即可干净去掉 ----
-    filled = rgb.copy()
-    m = mask.copy()
-    for _ in range(2):
-        m = cv2.erode(m, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3)))
-    if m.sum() == 0:
-        m = mask.copy()
-
-    # ---- 去孤立黑点（JPEG 振铃）：只处理 8 邻域暗点 ≤1 的像素 ----
-    lum_all = filled.astype(np.float32).mean(axis=2)
-    dark = (lum_all < 62).astype(np.float32)
-    k8 = np.ones((3, 3), np.float32)
-    k8[1, 1] = 0
-    neigh = cv2.filter2D(dark, -1, k8)
-    isolated = (dark > 0) & (neigh <= 1)
-    if isolated.any():
-        med_rgb = cv2.medianBlur(filled, 5)
-        filled[isolated] = med_rgb[isolated]
-
-    # ---- alpha：腐蚀后的掩码轻微羽化 ----
-    alpha = cv2.GaussianBlur(m.astype(np.float32) * 255, (0, 0), 0.9)
-
-    return filled, alpha, bg
+    return mask, bg
 
 
-# ---------------------------------------------------------------------------
-# 去噪：NLM + 中值（针对 JPEG 色块和黑点）
-# ---------------------------------------------------------------------------
+def refine_mask(rgb, mask, sat_th=0.22, dark_th=125, chroma_th=0.085, bg=None, rim_px=13):
+    """用颜色判「真正的前景」，把原帖的柔和投影排除掉。
+
+    关键点是**色度**（颜色归一化后的比例）而不是 HSV 饱和度：
+    原帖轮廓外有一圈暖色投影（实测 (207,182,152)），它的饱和度 0.266，
+    比阈值 0.22 还高，所以按饱和度判断会把它当图形 →
+    投影时有时无，轮廓上就出现凹口和一圈浅色边。
+    投影是「变暗的米黄」，色度和背景几乎一样（距离 0.025），
+    而橙色身体 (203,142,51) 的色度距离是 0.225 —— 两者天差地别。
+
+    判据：
+      - 色度离背景远（dch > chroma_th）→ 前景
+      - 很暗（lum < dark_th）→ 前景（黑色描边）
+      - 白色箭头填充与米黄底色度接近，但它被描边包围 → 靠「填洞」保住
+    """
+    rgb_f = rgb.astype(np.float32)
+    if bg is None:
+        corners = np.concatenate([
+            rgb_f[:10, :10].reshape(-1, 3), rgb_f[:10, -10:].reshape(-1, 3),
+            rgb_f[-10:, :10].reshape(-1, 3), rgb_f[-10:, -10:].reshape(-1, 3),
+        ])
+        bg = np.median(corners, axis=0)
+    bg = np.asarray(bg, np.float32).reshape(1, 1, 3)
+    lum = rgb_f.mean(axis=2)
+    sc = rgb_f / (rgb_f.sum(axis=2, keepdims=True) + 1e-6)
+    sbc = bg / (bg.sum() + 1e-6)
+    dch = np.sqrt(((sc - sbc) ** 2).sum(axis=2))
+    core = (((dch > chroma_th) | (lum < dark_th)) & (mask > 0)).astype(np.uint8)
+
+    # 边缘那圈浅色高光（原画自带的轮廓光）色度和米黄背景几乎一样，
+    # 按色度会被一起排除 → 眼睛和轮廓被削。
+    # 但它紧贴饱和主体（1~2 源像素内），而投影在它更外面，
+    # 所以：把「紧贴主体的、色度略偏离背景的」像素收回图形里。
+    grow = cv2.dilate(core, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (rim_px * 2 + 1,) * 2))
+    rim = ((grow > 0) & (mask > 0) & (dch > 0.012)).astype(np.uint8)
+    core = ((core > 0) | (rim > 0)).astype(np.uint8)
+
+    # 填洞：从边界泛洪，没被填到的内部空洞判为前景（保住白色箭头填充）
+    ff = core.copy()
+    ff_mask = np.zeros((core.shape[0] + 2, core.shape[1] + 2), np.uint8)
+    cv2.floodFill(ff, ff_mask, (0, 0), 1)
+    holes = (ff == 0) & (mask > 0)
+    filled = (core.astype(bool) | holes).astype(np.uint8)
+
+    # 只留「主图形 + 距它 14px 内的连通域」
+    # 注意：桔子顶部的细梗（约 6px 宽）在阈值图上与本体是断开的，
+    #       若直接取最大连通域会把整根梗丢掉 → 桔子看起来被削平
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(filled, 8)
+    if n > 1:
+        main = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+        keep = (lab == main).astype(np.uint8)
+        grow = cv2.dilate(keep, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (29, 29)))
+        filled = ((keep > 0) | ((grow > 0) & (filled > 0))).astype(np.uint8)
+    return filled
+
+
+def smooth_mask(mask, sigma=1.2):
+    """抹平掩码边缘的 1px 锯齿（JPEG 噪声造成的台阶），SDF 才不会跟着抖"""
+    soft = cv2.GaussianBlur(mask.astype(np.float32), (0, 0), sigma)
+    out = (soft > 0.5).astype(np.uint8)
+    return out if out.sum() else mask
+
+
+def fill_slits(mask, close_px=22, max_area=2500):
+    """填掉轮廓上「窄而尖」的凹缝（放大看像一根扎进去的毛刺）。
+
+    源图里腿和身体交界、爪子搭在箭头上这些地方有一条窄暗缝，
+    掩码把它当成背景留空，就在轮廓上切出一道 1~2 像素的尖口。
+
+    做法：闭运算找出「本该填上」的区域，但只保留**面积小**的那些块。
+    这样小凹口/小口袋会被填平，而两只耳朵之间、箭头和身体之间
+    那种大凹口（填充块面积大）保持原样。
+    close_px / max_area 都是母版像素口径（EDSR 4 倍后）。
+    """
+    k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (close_px * 2 + 1,) * 2)
+    closed = cv2.morphologyEx(mask.astype(np.uint8), cv2.MORPH_CLOSE, k)
+    added = ((closed > 0) & (mask == 0)).astype(np.uint8)
+    if added.sum() == 0:
+        return mask
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(added, 8)
+    keep = np.zeros_like(added)
+    for i in range(1, n):
+        if stats[i, cv2.CC_STAT_AREA] <= max_area:
+            keep[lab == i] = 1
+    if keep.sum() == 0:
+        return mask
+    return ((mask > 0) | (keep > 0)).astype(np.uint8)
+
+
+def pull_color(rgb, mask, band_px=12, pull_px=9):
+    """沿「向内的法线」取样，替换掉边缘被米黄底污染的那圈颜色。
+
+    为什么不能用腐蚀：箭头描边整体只有 16 个母版像素宽，
+    从两侧同时腐蚀会整条消失；而源图的污染带只有约 2 个「源图像素」宽
+    （EDSR 4 倍后≈8 母版像素）。
+    所以对每个靠近轮廓的像素，沿 mask 的梯度方向（指向内部）取 9px 处的颜色，
+    既越过污染带，又不会跨到别的色块。
+    """
+    h, w = mask.shape
+    m8 = (mask > 0).astype(np.uint8)
+    # 用有符号距离（内部正、外部负）：轮廓内外两侧都要处理。
+    # 只处理内部不够——外侧那几个像素虽然 alpha 只有 0.1~0.2，
+    # 颜色还是米黄底，叠到深色背景上仍是一圈尾巴似的浅色毛边。
+    sd = signed_distance(m8, band_limit=1)
+    band = np.abs(sd) < band_px
+    if not band.any():
+        return rgb
+
+    soft = cv2.GaussianBlur(m8.astype(np.float32), (0, 0), 2.0)
+    gy, gx = np.gradient(soft)
+    norm = np.sqrt(gx * gx + gy * gy) + 1e-6
+    ux, uy = gx / norm, gy / norm
+
+    X, Y = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))
+    mapx = X + ux * pull_px
+    mapy = Y + uy * pull_px
+    pulled = cv2.remap(rgb.astype(np.float32), mapx, mapy,
+                       interpolation=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    out = rgb.astype(np.float32).copy()
+    out[band] = pulled[band]
+    return out
+
+
 def denoise(rgb, mask):
     bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
     out = cv2.fastNlMeansDenoisingColored(bgr, None, 6, 6, 7, 21)
     out = cv2.medianBlur(out, 3)
-    out = cv2.bilateralFilter(out, 5, 28, 28)
     out = cv2.cvtColor(out, cv2.COLOR_BGR2RGB)
-    # 只保留图形内部的改动，外部保持原样（反正会被 alpha 遮掉）
     out[mask == 0] = rgb[mask == 0]
     return out
 
 
-# ---------------------------------------------------------------------------
-# AI 超分（EDSR x4）
-# ---------------------------------------------------------------------------
 _sr = None
 
 
@@ -136,50 +224,140 @@ def super_resolve(rgb):
     global _sr
     if _sr is None:
         if not os.path.exists(MODEL):
-            print("  ! 没找到 EDSR 模型，退化为 Lanczos 放大")
             return None
         _sr = cv2.dnn_superres.DnnSuperResImpl_create()
         _sr.readModel(MODEL)
         _sr.setModel("edsr", 4)
-    bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
-    out = _sr.upsample(bgr)
+    out = _sr.upsample(cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR))
     return cv2.cvtColor(out, cv2.COLOR_BGR2RGB)
 
 
 # ---------------------------------------------------------------------------
-# 验收指标
+# 2) 母版级 alpha：按与背景的色差重算（平滑抗锯齿），并向内收 0.4px
 # ---------------------------------------------------------------------------
-def metrics(rgb, alpha, tag):
-    a = alpha / 255.0
-    lum = rgb.mean(axis=2)
-    edge = (a > 0.15) & (a < 0.85)
-    white_edge = edge & (lum > 232) & ((rgb.max(axis=2).astype(int) - rgb.min(axis=2)) < 18)
+def alpha_from_color(rgb, mask, bg, lo=42, hi=96, shrink=0.4):
+    d = np.sqrt(((rgb.astype(np.float32) - bg.reshape(1, 1, 3)) ** 2).sum(axis=2))
+    a_color = np.clip((d - lo) / max(1e-3, hi - lo), 0.0, 1.0)
 
-    solid = a > 0.95
-    dark = solid & (lum < 45)
-    # 孤立黑点：3x3 邻域里亮像素占多数
-    k = np.ones((3, 3), np.float32) / 9
-    local = cv2.filter2D(lum.astype(np.float32), -1, k)
-    speck = dark & (local > 120)
+    # 掩码给出「这块属于图形」的强先验：像箭头白色填充这种「和白底几乎同色」的区域
+    # 必须靠掩码保住，否则会被色差判成透明（此前的致命 bug）
+    m = mask.copy()
+    m = cv2.erode(m, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3)))
+    if m.sum() == 0:
+        m = mask.copy()
+    a_mask = np.clip(cv2.GaussianBlur(m.astype(np.float32), (0, 0), 0.8), 0, 1)
 
-    print(f"  [{tag}] 边缘像素 {int(edge.sum())}｜偏白边缘 {int(white_edge.sum())} "
-          f"({white_edge.sum()*100/max(1,edge.sum()):.2f}%)｜孤立黑点 {int(speck.sum())}")
-    return white_edge.sum(), speck.sum()
+    a = np.maximum(a_color * np.clip(cv2.GaussianBlur(mask.astype(np.float32), (0, 0), 1.2), 0, 1), a_mask)
+
+    # 深色增益：深色像素（十字、缩放箭头、I 形等细图形）直接判为不透明，
+    # 否则缩到 32px 后这些 1px 细线会淡到看不见
+    lum = rgb.astype(np.float32).mean(axis=2)
+    dark_a = np.clip((175.0 - lum) / 85.0, 0.0, 1.0)
+    a = np.maximum(a, dark_a * (cv2.GaussianBlur(mask.astype(np.float32), (0, 0), 0.6) > 0.35))
+
+    # 严格裁到图形内侧：图形外那一圈原本是背景/柔和投影，留着
+    # 就会在深色底上显成一圈浅色的「白边 / 毛刺」
+    m_soft = cv2.GaussianBlur(mask.astype(np.float32), (0, 0), 0.9)
+    a = np.minimum(a, np.clip(m_soft * 1.5, 0, 1))
+
+    a = cv2.GaussianBlur(a, (0, 0), 0.6)
+    return np.clip(a, 0, 1)
 
 
-def square_rgba(rgb, alpha):
+def despeckle(rgb, alpha):
+    lum = rgb.astype(np.float32).mean(axis=2)
+    dark = (lum < 62).astype(np.float32)
+    k8 = np.ones((3, 3), np.float32)
+    k8[1, 1] = 0
+    neigh = cv2.filter2D(dark, -1, k8)
+    isolated = (dark > 0) & (neigh <= 1) & (alpha > 0.6)
+    if isolated.any():
+        med = cv2.medianBlur(rgb, 5)
+        rgb[isolated] = med[isolated]
+    return rgb
+
+
+def to_master(rgb, alpha, margin=0.015):
+    """裁到内容边界 + 正方形画布（alpha 预乘前保持分离）
+    margin：四周留一点透明边距。否则桔子梗尖、箭头尖正好压在画布边缘，
+    降采样时没有外侧像素可平均，尖端就被削平（看起来还是「不完整」）。
+    """
+    ys, xs = np.where(alpha > 0.06)
+    rgb = rgb[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+    alpha = alpha[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
     h, w = alpha.shape
     s = max(h, w)
-    canvas = np.zeros((s, s, 4), np.uint8)
-    oy, ox = (s - h) // 2, (s - w) // 2
-    canvas[oy:oy + h, ox:ox + w, :3] = rgb
-    canvas[oy:oy + h, ox:ox + w, 3] = alpha
-    return canvas
+    pad = int(round(s * margin))
+    s2 = s + 2 * pad
+    out_rgb = np.zeros((s2, s2, 3), np.float32)
+    out_a = np.zeros((s2, s2), np.float32)
+    oy, ox = (s2 - h) // 2, (s2 - w) // 2
+    out_rgb[oy:oy + h, ox:ox + w] = rgb.astype(np.float32)
+    out_a[oy:oy + h, ox:ox + w] = alpha
+    return out_rgb, out_a
 
 
-def resize(arr, size):
-    im = Image.fromarray(arr, "RGBA")
-    return np.asarray(im.resize((size, size), Image.LANCZOS)).astype(np.uint8)
+# ---------------------------------------------------------------------------
+# 3) 预乘降采样：避免边缘混入背景色 / 出现台阶
+def signed_distance(mask, band_limit=4, smooth=7.0):
+    """有符号距离场（内部正、外部负，单位=母版像素）。
+
+    band_limit：先降到 1/band_limit 再放回，把距离场限制在源图分辨率上，
+                避免 4 倍放大的亚像素噪声变成轮廓上的小凸起。
+    smooth：对距离场本身做高斯模糊。
+            二值掩码算出的 SDF，0.5 等值线是阶梯状的，
+            缩小到 256px 就成了能看见的台阶（锯齿）。
+            SDF 在边界附近是线性的，模糊它不改变等值线位置，只把台阶抹平。
+    """
+    m = mask.astype(np.uint8)
+    h, w = m.shape
+    if band_limit > 1:
+        small = cv2.resize(m, (max(8, w // band_limit), max(8, h // band_limit)),
+                           interpolation=cv2.INTER_AREA)
+        m = cv2.resize(small, (w, h), interpolation=cv2.INTER_LINEAR)
+        m = (m > 0.5).astype(np.uint8)
+    dt_in = cv2.distanceTransform(m, cv2.DIST_L2, 5)
+    dt_out = cv2.distanceTransform((1 - m).astype(np.uint8), cv2.DIST_L2, 5)
+    sdf = dt_in - dt_out
+    if smooth > 0:
+        sdf = cv2.GaussianBlur(sdf.astype(np.float32), (0, 0), smooth)
+    return sdf
+
+
+def alpha_from_sdf(sdf, size, side, shrink=0.55, soft=0.75, super=1):
+    """把距离场缩到目标尺寸后再做斜坡 → 任意分辨率都是平滑抗锯齿边。
+
+    shrink / soft 都是「目标像素」单位，但向内收的量必须按源图比例换算：
+    之前写成 shrink*(size/32)，256px 时就等于向内收 3.6px，
+    把桔子梗尖和箭头尖整个削掉 → 放大看就是缺角 + 毛刺。
+
+    soft 随尺寸收窄：256px 用 1.25（边界柔和、无台阶），
+    32px 用约 0.75——否则 1px 宽的深色描边会被 1.25px 的斜坡稀释成半透明，
+    在浅色背景上就看不见了。
+    super：超采样倍数。alpha 直接在目标分辨率上算的话，每个像素只有一次量化，
+           斜边就成逐像素台阶；先按 super 倍生成斜坡再面积平均，才是真正的覆盖率。
+    """
+    hi = int(size * super)
+    sdf_s = cv2.resize(sdf.astype(np.float32), (hi, hi), interpolation=cv2.INTER_AREA)
+    scale = hi / float(side)
+    sdf_s *= scale
+    sdf_s -= shrink * scale
+    # 斜坡宽度按「目标像素」定义，超采样时同步放大
+    soft_t = float(np.clip(soft * (size / 32.0) ** 0.5, soft, 2.8)) * super
+    a = np.clip(sdf_s / soft_t + 0.5, 0.0, 1.0)
+    if super > 1:
+        a = cv2.resize(a, (size, size), interpolation=cv2.INTER_AREA)
+    return a
+
+
+def downscale(rgb, alpha, size):
+    a = alpha[..., None]
+    pm = np.concatenate([rgb * a, alpha[..., None] * 255.0], axis=2)
+    out = cv2.resize(pm, (size, size), interpolation=cv2.INTER_AREA)
+    a2 = np.clip(out[:, :, 3:4] / 255.0, 0, 1)
+    rgb2 = np.where(a2 > 1e-4, out[:, :, :3] / np.maximum(a2, 1e-4), 0)
+    rgba = np.dstack([np.clip(rgb2, 0, 255), np.clip(a2[..., 0] * 255, 0, 255)])
+    return rgba.astype(np.uint8)
 
 
 def make_dib(arr):
@@ -223,89 +401,142 @@ def build_cur(path, images, hotspot):
     return len(out)
 
 
-def main():
-    role = sys.argv[1] if len(sys.argv) > 1 else "Arrow"
-    src_name = sys.argv[2] if len(sys.argv) > 2 else "ref1.jpg"
-    box_arg = sys.argv[3] if len(sys.argv) > 3 else "275,560,780,930"
-    hx = float(sys.argv[4]) if len(sys.argv) > 4 else 0.6
-    hy = float(sys.argv[5]) if len(sys.argv) > 5 else 12.7
-    use_sr = (sys.argv[6] if len(sys.argv) > 6 else "1") != "0"
-    mode = sys.argv[7] if len(sys.argv) > 7 else "keep"
+def build_role(cfg):
+    """按配置跑完一整条管线，返回统计信息。
+
+    cfg 字段：
+      role     角色名（= 输出文件名，如 "Arrow"）
+      src      海报文件（ref1.jpg 主视觉 / ref3.jpg 卡片网格）
+      box      裁剪框 "x0,y0,x1,y1"，或 "cardN"（ref3 的第 N 张卡片）
+      mode     热点模式：left / top / bottomleft / center / keep
+      hx, hy   固定热点（mode=keep 时使用）
+      use_sr   是否走 EDSR ×4 超分
+    """
+    role = cfg["role"]
+    src_name = cfg.get("src", "ref1.jpg")
+    box_arg = cfg.get("box", "260,520,790,940")
+    hx = float(cfg.get("hx", 0.6))
+    hy = float(cfg.get("hy", 12.7))
+    use_sr = bool(cfg.get("use_sr", True))
+    mode = cfg.get("mode", "keep")
 
     os.makedirs(MASTER_DIR, exist_ok=True)
     os.makedirs(OUT_DIR, exist_ok=True)
 
     poster = Image.open(os.path.join(POSTER_DIR, src_name)).convert("RGB")
-
     if box_arg.startswith("card"):
         idx = int(box_arg[4:]) - 1
         r, c = divmod(idx, 5)
         x0, x1 = CARD_COLS[c]
         y0, y1 = CARD_ROWS[r]
-        box = (x0 + 6, y0 + 8, x1 - 6, y1 - 96)
+        box = (x0 + 2, y0 + 3, x1 - 2, y1 - 90)
     else:
         box = tuple(int(v) for v in box_arg.split(","))
 
     crop = np.asarray(poster.crop(box)).astype(np.uint8)
-    print(f"{role}: 源 {src_name} 裁剪 {box} → {crop.shape[1]}x{crop.shape[0]}px")
+    print(f"{role}: {src_name} 裁剪 {box} → {crop.shape[1]}x{crop.shape[0]}px")
 
-    rgb, alpha, bg = matte(crop)
-    metrics(rgb, alpha, "抠图后")
+    # ① 掩码：主连通域筛选 → 色度判前景 → 填窄缝 → 抹锯齿
+    mask, bg = foreground_mask(crop)
+    mask = smooth_mask(
+        fill_slits(refine_mask(crop, mask, bg=bg, rim_px=4), close_px=5, max_area=160),
+        sigma=1.2)
+    rgb = denoise(crop, mask)
+    alpha = alpha_from_color(rgb, mask, bg)
+    print(f"  抠图：掩码 {int(mask.sum())} px｜alpha 半透明像素 "
+          f"{int(((alpha > 0.05) & (alpha < 0.95)).sum())}")
 
-    rgb = denoise(rgb, (alpha > 128).astype(np.uint8))
-    metrics(rgb, alpha, "去噪后")
-
+    # ② EDSR ×4 超分，放大后再重算一遍掩码与 alpha（此时参数按 4 倍换算）
     if use_sr:
-        up = super_resolve(rgb)
-        if up is not None:
-            alpha_up = cv2.resize(alpha, (up.shape[1], up.shape[0]), interpolation=cv2.INTER_CUBIC)
-            rgb, alpha = up.astype(np.uint8), alpha_up
-            # 超分后再压掉一层薄边
-            m = (alpha > 110).astype(np.uint8)
-            m = cv2.erode(m, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3)))
-            alpha = np.where(m > 0, alpha, 0)
-            alpha = cv2.GaussianBlur(alpha, (0, 0), 1.2)
-            print(f"  EDSR x4 超分 → {rgb.shape[1]}x{rgb.shape[0]}px")
-            metrics(rgb, alpha, "超分后")
+        up_rgb = super_resolve(rgb)
+        if up_rgb is not None:
+            up_rgb = up_rgb.astype(np.uint8)
+            up_mask = cv2.resize(mask.astype(np.float32), (up_rgb.shape[1], up_rgb.shape[0]),
+                                 interpolation=cv2.INTER_LINEAR)
+            up_mask = (up_mask > 0.5).astype(np.uint8)
+            rgb = up_rgb
+            mask = smooth_mask(
+                fill_slits(refine_mask(up_rgb, up_mask, bg=bg, rim_px=13),
+                           close_px=22, max_area=2500),
+                sigma=5.0)
+            alpha = alpha_from_color(rgb, mask, bg)
+            print(f"  EDSR x4 → {rgb.shape[1]}x{rgb.shape[0]}px｜重算 alpha")
 
-    # 裁到内容边界
-    ys, xs = np.where(alpha > 8)
-    rgb = rgb[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
-    alpha = alpha[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
-    master = square_rgba(rgb, alpha)
-    Image.fromarray(master, "RGBA").save(os.path.join(MASTER_DIR, f"{role}.png"))
-    print(f"  母版：{master.shape[1]}x{master.shape[0]}px → src/theme/masters/{role}.png")
+    # ③ 去暗点 + 沿内法线取色（去掉描边外侧被米黄底污染的那圈）
+    rgb = despeckle(rgb, alpha)
+    rgb = pull_color(rgb, mask, band_px=12, pull_px=9)
 
+    # ④ 母版：裁内容框 + 正方形 + 1.5% 透明边距（尖端不贴边）
+    m_rgb, m_a = to_master(rgb, alpha)
+    m_mask = (m_a > 0.5).astype(np.uint8)
+    # ⑤ 距离场：带限到源图分辨率 + 高斯平滑（抹掉 0.5 等值线的阶梯）
+    sdf = signed_distance(m_mask)
+
+    master_rgba = np.dstack([
+        np.clip(m_rgb, 0, 255),
+        np.clip(m_a * 255, 0, 255),
+    ]).astype(np.uint8)
+    Image.fromarray(master_rgba, "RGBA").save(os.path.join(MASTER_DIR, f"{role}.png"))
+    print(f"  母版 {master_rgba.shape[1]}x{master_rgba.shape[0]}px → src/theme/masters/{role}.png")
+
+    # ⑥ 各档位：预乘降采样取色 + 4 倍超采样算 alpha
     images = []
+    side = m_rgb.shape[0]
     for size in SIZES:
-        im = resize(master, size)
+        im = downscale(m_rgb, m_a, size)
+        a_smooth = alpha_from_sdf(sdf, size, side, super=4)
+        im[:, :, 3] = np.clip(a_smooth * 255, 0, 255).astype(np.uint8)
         images.append((size, im))
         Image.fromarray(im, "RGBA").save(os.path.join(OUT_DIR, f"{role}-{size}.png"))
-    # 自动热点（32 网格坐标）
+
+    # ⑦ 热点：按模式自动取，再按尺寸钳制（防止 32px 越界）
     if mode != "keep":
-        a8 = master[:, :, 3]
+        a8 = master_rgba[:, :, 3]
         ys_o, xs_o = np.where(a8 > 100)
-        S = master.shape[1]
+        S = master_rgba.shape[1]
         if mode == "left":
-            i = np.argmin(xs_o)
+            i = int(np.argmin(xs_o))
             hx, hy = xs_o[i] * 32 / S, ys_o[i] * 32 / S
         elif mode == "top":
-            i = np.argmin(ys_o)
+            i = int(np.argmin(ys_o))
             hx, hy = xs_o[i] * 32 / S, ys_o[i] * 32 / S
         elif mode == "bottomleft":
-            score = xs_o - ys_o
-            i = int(np.argmin(score))
+            i = int(np.argmin(xs_o - ys_o))
             hx, hy = xs_o[i] * 32 / S, ys_o[i] * 32 / S
         else:
             hx, hy = 16.0, 16.0
         hx = min(max(hx, 0.3), 31.7)
         hy = min(max(hy, 0.3), 31.7)
-        hx, hy = round(hx, 2), round(hy, 2)
-        print(f"  自动热点（{mode}）：({hx}, {hy})")
+        hx, hy = float(round(hx, 2)), float(round(hy, 2))
+        print(f"  热点（{mode}）：({hx}, {hy})")
 
     n = build_cur(os.path.join(OUT_DIR, f"{role}.cur"), images, (hx, hy))
-    print(f"  {role}.cur  {n/1024:.0f} KB  内嵌 {SIZES}")
+    print(f"  {role}.cur  {n / 1024:.0f} KB  内嵌 {SIZES}")
+    return dict(role=role, master=master_rgba.shape[1], cur_bytes=n,
+                hotspot=(hx, hy), sizes=list(SIZES))
+
+
+def main():
+    # 命令行：python tools/make_master.py 角色 海报 裁剪框 hx hy 是否超分 热点模式
+    role = sys.argv[1] if len(sys.argv) > 1 else "Arrow"
+    build_role(dict(
+        role=role,
+        src=sys.argv[2] if len(sys.argv) > 2 else "ref1.jpg",
+        box=sys.argv[3] if len(sys.argv) > 3 else "260,520,790,940",
+        hx=float(sys.argv[4]) if len(sys.argv) > 4 else 0.6,
+        hy=float(sys.argv[5]) if len(sys.argv) > 5 else 12.7,
+        use_sr=(sys.argv[6] if len(sys.argv) > 6 else "1") != "0",
+        mode=sys.argv[7] if len(sys.argv) > 7 else "keep",
+    ))
 
 
 if __name__ == "__main__":
     main()
+
+
+
+
+
+
+
+

@@ -9,3 +9,5 @@ build/
 Thumbs.db
 
 # 注意：dist/ 是可直接交付的成品，故意提交进仓库
+
+__pycache__/
