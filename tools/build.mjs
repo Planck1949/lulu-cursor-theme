@@ -117,6 +117,7 @@ writeFile(path.join(winDir, 'apply.ps1'), asPs1(readInstallFile('windows/apply.p
 writeFile(path.join(winDir, 'uninstall.ps1'), asPs1(readInstallFile('windows/uninstall.ps1')));
 writeFile(path.join(winDir, '安装噜噜光标.bat'), asBat(readInstallFile('windows/安装噜噜光标.bat')));
 writeFile(path.join(winDir, '卸载噜噜光标.bat'), asBat(readInstallFile('windows/卸载噜噜光标.bat')));
+writeFile(path.join(winDir, '重新应用噜噜光标.bat'), asBat(readInstallFile('windows/重新应用噜噜光标.bat')));
 
 // ---------------------------------------------------------------------------
 // 2. macOS 主题包 + PNG 素材
