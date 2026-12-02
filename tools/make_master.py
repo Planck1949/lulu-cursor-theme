@@ -36,7 +36,7 @@ CARD_ROWS = [(294, 627), (654, 987), (1014, 1347)]
 # ---------------------------------------------------------------------------
 # 1) 前景掩码（卡片白底 / 主视觉米黄底都适用）
 # ---------------------------------------------------------------------------
-def foreground_mask(rgb, tol=58, min_area=40):
+def foreground_mask(rgb, tol=58, min_area=40, keep_all=False):
     h, w, _ = rgb.shape
     corners = np.concatenate([
         rgb[:10, :10].reshape(-1, 3), rgb[:10, -10:].reshape(-1, 3),
@@ -67,7 +67,9 @@ def foreground_mask(rgb, tol=58, min_area=40):
 
     mask = (~outside).astype(np.uint8)
     n, lab, stats, _ = cv2.connectedComponentsWithStats(mask, 8)
-    if n > 1:
+    # keep_all=True（白底卡片）：十字、I 形、箭头都是独立连通域，
+    # 离身体很远，按「只留主图形」会被整块删掉。
+    if n > 1 and not keep_all:
         # 只保留「主图形」：最大连通域 + 与其包围盒相邻（4px 容差）的域
         areas = stats[1:, cv2.CC_STAT_AREA]
         main = 1 + int(np.argmax(areas))
@@ -85,7 +87,8 @@ def foreground_mask(rgb, tol=58, min_area=40):
     return mask, bg
 
 
-def refine_mask(rgb, mask, sat_th=0.22, dark_th=125, chroma_th=0.085, bg=None, rim_px=13):
+def refine_mask(rgb, mask, sat_th=0.22, dark_th=125, chroma_th=0.085, bg=None,
+                rim_px=13, flat=False):
     """用颜色判「真正的前景」，把原帖的柔和投影排除掉。
 
     关键点是**色度**（颜色归一化后的比例）而不是 HSV 饱和度：
@@ -112,7 +115,16 @@ def refine_mask(rgb, mask, sat_th=0.22, dark_th=125, chroma_th=0.085, bg=None, r
     sc = rgb_f / (rgb_f.sum(axis=2, keepdims=True) + 1e-6)
     sbc = bg / (bg.sum() + 1e-6)
     dch = np.sqrt(((sc - sbc) ** 2).sum(axis=2))
-    core = (((dch > chroma_th) | (lum < dark_th)) & (mask > 0)).astype(np.uint8)
+    if flat:
+        # 白底卡片（ref3）：底色是纯白，图形里有十字、I 形这类细灰线。
+        # 它们的色度离白色只有 0.004，按色度会被整条抹掉；
+        # 但亮度只有 170 左右，和卡片边框（≈230）差得很开。
+        # 所以用「明显偏离背景色 且 不是接近白」来判，细线能保住、边框和标签不会进来。
+        dev = np.abs(rgb_f - bg).max(axis=2)
+        core = (((dev > 20) & (lum < 212)) | (lum < dark_th)) & (mask > 0)
+    else:
+        core = ((dch > chroma_th) | (lum < dark_th)) & (mask > 0)
+    core = core.astype(np.uint8)
 
     # 边缘那圈浅色高光（原画自带的轮廓光）色度和米黄背景几乎一样，
     # 按色度会被一起排除 → 眼睛和轮廓被削。
@@ -133,7 +145,9 @@ def refine_mask(rgb, mask, sat_th=0.22, dark_th=125, chroma_th=0.085, bg=None, r
     # 注意：桔子顶部的细梗（约 6px 宽）在阈值图上与本体是断开的，
     #       若直接取最大连通域会把整根梗丢掉 → 桔子看起来被削平
     n, lab, stats, _ = cv2.connectedComponentsWithStats(filled, 8)
-    if n > 1:
+    # flat（白底卡片）：十字 / I 形 / 箭头都是独立连通域，离身体很远，
+    # 这里同样不能只留主连通域，否则这些功能图形会整块消失。
+    if n > 1 and not flat:
         main = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
         keep = (lab == main).astype(np.uint8)
         grow = cv2.dilate(keep, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (29, 29)))
@@ -419,7 +433,9 @@ def build_role(cfg):
     hy = float(cfg.get("hy", 12.7))
     use_sr = bool(cfg.get("use_sr", True))
     mode = cfg.get("mode", "keep")
-
+    # 白底卡片（ref3.jpg）为 True，米黄底主视觉（ref1.jpg）为 False
+    flat = bool(cfg.get("flat", False))
+    flat = bool(cfg.get("flat", False))   # 白底卡片（ref3）为 True，米黄底主视觉为 False
     os.makedirs(MASTER_DIR, exist_ok=True)
     os.makedirs(OUT_DIR, exist_ok=True)
 
@@ -429,7 +445,9 @@ def build_role(cfg):
         r, c = divmod(idx, 5)
         x0, x1 = CARD_COLS[c]
         y0, y1 = CARD_ROWS[r]
-        box = (x0 + 2, y0 + 3, x1 - 2, y1 - 90)
+        # 内收 10px：卡片自带的圆角边框会把泛洪填充挡住，导致整张卡被当成前景；
+        # 下边界再上移 10px（y1-100）避开底部的标签文字。
+        box = (x0 + 10, y0 + 10, x1 - 10, y1 - 100)
     else:
         box = tuple(int(v) for v in box_arg.split(","))
 
@@ -437,9 +455,9 @@ def build_role(cfg):
     print(f"{role}: {src_name} 裁剪 {box} → {crop.shape[1]}x{crop.shape[0]}px")
 
     # ① 掩码：主连通域筛选 → 色度判前景 → 填窄缝 → 抹锯齿
-    mask, bg = foreground_mask(crop)
+    mask, bg = foreground_mask(crop, keep_all=flat)
     mask = smooth_mask(
-        fill_slits(refine_mask(crop, mask, bg=bg, rim_px=4), close_px=5, max_area=160),
+        fill_slits(refine_mask(crop, mask, bg=bg, rim_px=4, flat=flat), close_px=5, max_area=160),
         sigma=1.2)
     rgb = denoise(crop, mask)
     alpha = alpha_from_color(rgb, mask, bg)
@@ -456,7 +474,7 @@ def build_role(cfg):
             up_mask = (up_mask > 0.5).astype(np.uint8)
             rgb = up_rgb
             mask = smooth_mask(
-                fill_slits(refine_mask(up_rgb, up_mask, bg=bg, rim_px=13),
+                fill_slits(refine_mask(up_rgb, up_mask, bg=bg, rim_px=13, flat=flat),
                            close_px=22, max_area=2500),
                 sigma=5.0)
             alpha = alpha_from_color(rgb, mask, bg)
@@ -485,6 +503,11 @@ def build_role(cfg):
     for size in SIZES:
         im = downscale(m_rgb, m_a, size)
         a_smooth = alpha_from_sdf(sdf, size, side, super=4)
+        if flat:
+            # 白底卡片里的十字/I 形只有 1~2 个源像素宽，
+            # 纯 SDF 斜坡 + 内缩会把它们磨没 → 用覆盖率取大值保住
+            a_cov = cv2.resize((m_a * 255).astype(np.float32), (size, size), interpolation=cv2.INTER_AREA) / 255.0
+            a_smooth = np.maximum(a_smooth, a_cov)
         im[:, :, 3] = np.clip(a_smooth * 255, 0, 255).astype(np.uint8)
         images.append((size, im))
         Image.fromarray(im, "RGBA").save(os.path.join(OUT_DIR, f"{role}-{size}.png"))
@@ -532,6 +555,9 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
 
 
 
