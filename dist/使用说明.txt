@@ -26,8 +26,8 @@
 【光标清单】
   1. 正常选择（Arrow）
   2. 帮助选择（Help）
-  3. 后台运行（AppStarting，8 帧动画）
-  4. 忙碌等待（Wait，8 帧动画）
+  3. 后台运行（AppStarting）
+  4. 忙碌等待（Wait）
   5. 精确选择（Crosshair）
   6. 文本选择（IBeam）
   7. 手写输入（NWPen）

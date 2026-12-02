@@ -18,8 +18,8 @@ $backupFile = Join-Path $backupDir 'backup.json'
 $roles = [ordered]@{
   'Arrow'       = 'Arrow.cur'
   'Help'        = 'Help.cur'
-  'AppStarting' = 'AppStarting.ani'
-  'Wait'        = 'Wait.ani'
+  'AppStarting' = 'AppStarting.cur'
+  'Wait'        = 'Wait.cur'
   'Crosshair'   = 'Crosshair.cur'
   'IBeam'       = 'IBeam.cur'
   'NWPen'       = 'NWPen.cur'
@@ -102,3 +102,4 @@ Write-Host ''
 Write-Host '  提示：个别已经打开的程序需要重开才会换成新指针。' -ForegroundColor DarkGray
 Write-Host '  想换回去：双击「卸载噜噜光标.bat」。' -ForegroundColor DarkGray
 Write-Host ''
+

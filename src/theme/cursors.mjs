@@ -105,7 +105,7 @@ export const cursors = [
     windowsRole: 'AppStarting',
     macIdentifier: 'com.apple.cursor.coregraphics.busybutclickable',
     hotspot: [3.2, 3.0],
-    frames: 8,
+    frames: 1,   // 海报只提供静态素材，动画统一为静态 .cur
     rate: 6,
     draw: (i) =>
       arrowGlyph({ cx: 8.0, cy: 8.4, scale: 0.72 }) +
@@ -120,7 +120,7 @@ export const cursors = [
     windowsRole: 'Wait',
     macIdentifier: 'com.apple.cursor.coregraphics.busy',
     hotspot: [16, 16],
-    frames: 8,
+    frames: 1,   // 海报只提供静态素材，动画统一为静态 .cur
     rate: 6,
     draw: (i) =>
       curled(16, 16.9, 5.4) +
@@ -291,3 +291,4 @@ export const themeMeta = {
   schemeName: '水豚噜噜',
   description: '按原帖 15 格海报复刻：金黄果冻质感的水豚噜噜 + 经典指针图形，17 种状态，Windows / macOS 双端可用。',
 };
+

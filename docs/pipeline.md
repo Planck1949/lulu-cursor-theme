@@ -85,6 +85,14 @@ ref3.jpg（5×3 卡格，每格 111px）┘                                   �
 
 ## 五、已知限制
 
-- `AppStarting` / `Wait` 是动画（`.ani`），流水线只出静态 `.cur`，动画帧另见动画步骤
+- `AppStarting` / `Wait` 原先是 8 帧矢量动画；海报只提供静态素材，现已统一为静态 `.cur`（`.ani` 打包能力仍在 `tools/lib/cur.mjs`，需要时可接）
 - Windows「辅助功能 → 光标大小」滑块必须保持在最小值，否则系统会强制用 EOA 方案覆盖自定义方案
 - macOS `.cape` 未在真机验证
+
+
+## 六、预览图
+
+`python tools/make_preview.py` → `docs/preview.png`
+
+直接读 `src/theme/derived/*-256.png` 生成，保证一览图和真正装进系统的光标一致。
+（`tools/build.mjs` 那条线的一览图是 SVG 矢量渲染的，和位图产物不是一回事，不要用它当预览。）
