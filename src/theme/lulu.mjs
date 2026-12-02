@@ -71,7 +71,8 @@ export function stem(cx, cy, r) {
  * eyes: dot | happy | closed | squint | wide；mouth: smile | open | flat | none
  */
 export function head(o) {
-  const { cx, cy, r, eyes = 'dot', mouth = 'smile', blush = true, tilt = 0 } = o;
+  const { cx, cy, r, eyes = 'dot', mouth = 'smile', blush = true, tilt = 0, turn = 0 } = o;
+  const tx = (k) => cx + turn * r * k;
 
   // 头尺寸：宽 2.6r、高 2.15r，圆角极大
   const W = r * 2.6;
@@ -83,10 +84,12 @@ export function head(o) {
 
   // 耳朵（露在头顶两侧）
   for (const dir of [-1, 1]) {
-    const ex = cx + dir * r * 0.88;
-    const ey = cy - r * 0.92;
-    out.push(renderEl(el('ellipse', { cx: R(ex), cy: R(ey), rx: R(r * 0.32), ry: R(r * 0.36), fill: 'url(#lBody)' })));
-    out.push(renderEl(el('ellipse', { cx: R(ex), cy: R(ey + r * 0.04), rx: R(r * 0.17), ry: R(r * 0.2), fill: L.ear, opacity: 0.7 })));
+    const far = dir * turn > 0;
+    const ex = cx + dir * r * (far ? 0.72 : 0.9);
+    const ey = cy - r * (far ? 0.84 : 0.94);
+    const k = far ? 0.8 : 1;
+    out.push(renderEl(el('ellipse', { cx: R(ex), cy: R(ey), rx: R(r * 0.32 * k), ry: R(r * 0.36 * k), fill: 'url(#lBody)' })));
+    out.push(renderEl(el('ellipse', { cx: R(ex), cy: R(ey + r * 0.04), rx: R(r * 0.17 * k), ry: R(r * 0.2 * k), fill: L.ear, opacity: 0.7 })));
   }
 
   // 头 + 明暗 + 高光
@@ -94,23 +97,34 @@ export function head(o) {
   out.push(headRect('url(#lBody)'));
   out.push(headRect('url(#lShade)'));
   out.push(headRect('url(#lGloss)'));
+  // 边缘暗边（3D 感）
+  out.push(renderEl(el('rect', {
+    x: R(x0), y: R(y0), width: R(W), height: R(H), rx: R(rx),
+    fill: 'none', stroke: L.bodyEdge, 'stroke-width': 0.5, opacity: 0.28,
+  })));
+  // 顶部轮廓光
+  out.push(renderEl({ tag: 'path', attrs: {
+    d: `M ${R(x0 + rx * 0.72)} ${R(y0 + 0.6)} Q ${R(cx)} ${R(y0 - 0.35)} ${R(x0 + W - rx * 0.72)} ${R(y0 + 0.6)}`,
+    fill: 'none', stroke: '#FFFFFF', 'stroke-width': R(Math.max(0.4, r * 0.1)), 'stroke-linecap': 'round', opacity: 0.5,
+  } }));
+
 
   // 口鼻（小巧的一块，颜色比脸浅）
   out.push(renderEl(el('ellipse', {
-    cx: R(cx), cy: R(cy + r * 0.56), rx: R(r * 0.62), ry: R(r * 0.36), fill: 'url(#lMuzzle)',
+    cx: R(tx(0.34)), cy: R(cy + r * 0.47), rx: R(r * 0.82), ry: R(r * 0.44), fill: 'url(#lMuzzle)',
   })));
   // 口鼻高光
   out.push(renderEl(el('ellipse', {
-    cx: R(cx - r * 0.28), cy: R(cy + r * 0.36), rx: R(r * 0.3), ry: R(r * 0.14),
+    cx: R(tx(0.1)), cy: R(cy + r * 0.36), rx: R(r * 0.3), ry: R(r * 0.14),
     fill: '#FFFFFF', opacity: 0.18,
   })));
 
   // 鼻子 + 高光
-  out.push(renderEl(el('ellipse', { cx: R(cx), cy: R(cy + r * 0.32), rx: R(r * 0.26), ry: R(r * 0.19), fill: L.nose })));
-  out.push(renderEl(el('ellipse', { cx: R(cx - r * 0.06), cy: R(cy + r * 0.25), rx: R(r * 0.07), ry: R(r * 0.045), fill: '#FFE0BC', opacity: 0.9 })));
+  out.push(renderEl(el('ellipse', { cx: R(tx(0.22)), cy: R(cy + r * 0.26), rx: R(r * 0.18), ry: R(r * 0.11), fill: L.nose })));
+  out.push(renderEl(el('ellipse', { cx: R(tx(0.16)), cy: R(cy + r * 0.25), rx: R(r * 0.07), ry: R(r * 0.045), fill: '#FFE0BC', opacity: 0.9 })));
 
   // 嘴
-  const my = cy + r * 0.68;
+  const my = cy + r * 0.62;
   if (mouth === 'open') {
     out.push(renderEl(el('ellipse', { cx: R(cx), cy: R(my + r * 0.05), rx: R(r * 0.19), ry: R(r * 0.14), fill: '#7A2A10' })));
     out.push(renderEl(el('ellipse', { cx: R(cx), cy: R(my + r * 0.11), rx: R(r * 0.1), ry: R(r * 0.055), fill: '#F0644A' })));
@@ -121,8 +135,8 @@ export function head(o) {
     } }));
   } else if (mouth !== 'none') {
     out.push(renderEl({ tag: 'path', attrs: {
-      d: `M ${R(cx - r * 0.2)} ${R(my - r * 0.05)} Q ${R(cx)} ${R(my + r * 0.13)} ${R(cx + r * 0.2)} ${R(my - r * 0.05)}`,
-      stroke: L.noseDeep, 'stroke-width': R(Math.max(0.32, r * 0.06)), 'stroke-linecap': 'round', fill: 'none',
+      d: `M ${R(tx(0.36) - r * 0.34)} ${R(my - r * 0.04)} Q ${R(tx(0.36))} ${R(my + r * 0.26)} ${R(tx(0.36) + r * 0.34)} ${R(my - r * 0.04)}`,
+      stroke: '#8A3A0C', 'stroke-width': R(Math.max(0.36, r * 0.075)), 'stroke-linecap': 'round', fill: 'none',
     } }));
   }
 
@@ -130,7 +144,7 @@ export function head(o) {
   if (blush) {
     for (const dir of [-1, 1]) {
       out.push(renderEl(el('ellipse', {
-        cx: R(cx + dir * r * 0.9), cy: R(cy + r * 0.4), rx: R(r * 0.3), ry: R(r * 0.22),
+        cx: R(cx + dir * r * 0.86 - turn * r * 0.1), cy: R(cy + r * 0.38), rx: R(r * 0.32 * (dir * turn > 0 ? 0.55 : 1)), ry: R(r * 0.24 * (dir * turn > 0 ? 0.7 : 1)),
         fill: L.blush, opacity: 0.55,
       })));
     }
@@ -139,8 +153,11 @@ export function head(o) {
   // 眼睛：眼距宽、竖向椭圆、左上高光
   // 眼距宽、竖向椭圆、左上高光
   const eyeY = cy - r * 0.26;
-  const eyeX = r * 0.52;
-  const ew = Math.max(0.36, r * 0.2);
+  const eyeX = r * (0.52 - Math.abs(turn) * 0.06);
+  const ew = Math.max(0.38, r * 0.235);
+  const eyeDotScaled = (ex, k) =>
+    renderEl(el('ellipse', { cx: R(ex), cy: R(eyeY), rx: R(ew * k), ry: R(ew * 1.32 * k), fill: L.eye })) +
+    renderEl(el('ellipse', { cx: R(ex - ew * 0.34), cy: R(eyeY - ew * 0.5), rx: R(ew * 0.4 * k), ry: R(ew * 0.46 * k), fill: '#FFFFFF' }));
   const eyeDot = (ex) =>
     renderEl(el('ellipse', { cx: R(ex), cy: R(eyeY), rx: R(ew), ry: R(ew * 1.32), fill: L.eye })) +
     renderEl(el('ellipse', { cx: R(ex - ew * 0.34), cy: R(eyeY - ew * 0.5), rx: R(ew * 0.4), ry: R(ew * 0.46), fill: '#FFFFFF' }));
@@ -150,7 +167,8 @@ export function head(o) {
       stroke: L.eye, 'stroke-width': R(Math.max(0.36, r * 0.085)), 'stroke-linecap': 'round', fill: 'none',
     } });
   const eye = (dx) => {
-    const ex = cx + dx;
+    const ex = cx + dx + turn * r * 0.16;
+    const farEye = dx * turn > 0;
     if (eyes === 'happy' || eyes === 'closed') return arc(ex, 1);
     if (eyes === 'squint') {
       return renderEl({ tag: 'path', attrs: {
@@ -158,7 +176,7 @@ export function head(o) {
         stroke: L.eye, 'stroke-width': R(Math.max(0.36, r * 0.085)), 'stroke-linejoin': 'round', 'stroke-linecap': 'round', fill: 'none',
       } });
     }
-    return eyeDot(ex);
+    return farEye ? eyeDotScaled(ex, 0.86) : eyeDot(ex);
   };
   out.push(eye(-eyeX), eye(eyeX));
 
@@ -166,6 +184,65 @@ export function head(o) {
   out.push(stem(cx, y0 + r * 0.02, r));
 
   return `<g${tilt ? ` transform="rotate(${tilt} ${R(cx)} ${R(cy)})"` : ''}>${out.join('')}</g>`;
+}
+
+
+/**
+ * 「趴在图形上」的姿态：身子在图形后面、头和前爪在图形前面
+ * 返回 { behind, front }，调用方在两者之间插入指针图形，形成「抱住」的层次
+ */
+export function draped(o) {
+  const {
+    cx, cy, angle = 37, r = 5.0, headAt = [0, 0],
+    pawAt = [], tailAt = null,
+  } = o;
+  const rad = (angle * Math.PI) / 180;
+  const behind = [];
+  const front = [];
+
+  // 身子：沿 angle 方向的长椭圆（头端细、尾端圆）
+  behind.push(renderEl(el('ellipse', {
+    cx: R(cx), cy: R(cy), rx: R(r * 1.32), ry: R(r * 0.78),
+    transform: `rotate(${R(angle)} ${R(cx)} ${R(cy)})`, fill: 'url(#lBody)',
+  })));
+  behind.push(renderEl(el('ellipse', {
+    cx: R(cx + Math.cos(rad) * r * 0.2), cy: R(cy + Math.sin(rad) * r * 0.2),
+    rx: R(r * 1.0), ry: R(r * 0.52),
+    transform: `rotate(${R(angle)} ${R(cx)} ${R(cy)})`, fill: 'url(#lShade)',
+  })));
+
+  // 后腿（尾端两只）
+  const bodyEnd = [cx + Math.cos(rad) * r * 1.2, cy + Math.sin(rad) * r * 1.2];
+  const perp = [-Math.sin(rad), Math.cos(rad)];
+  for (const k of [0.3, -0.3]) {
+    const lx = bodyEnd[0] + perp[0] * r * k - Math.cos(rad) * r * 0.12;
+    const ly = bodyEnd[1] + perp[1] * r * k - Math.sin(rad) * r * 0.12;
+    behind.push(renderEl(el('ellipse', { cx: R(lx), cy: R(ly), rx: R(r * 0.3), ry: R(r * 0.24), fill: 'url(#lBody)' })));
+    behind.push(renderEl(el('ellipse', { cx: R(lx + r * 0.04), cy: R(ly + r * 0.06), rx: R(r * 0.26), ry: R(r * 0.18), fill: 'url(#lShade)' })));
+  }
+  // 小尾巴
+  const tx = tailAt ? tailAt[0] : cx + Math.cos(rad) * r * 1.24 - perp[0] * r * 0.62;
+  const ty = tailAt ? tailAt[1] : cy + Math.sin(rad) * r * 1.24 - perp[1] * r * 0.62;
+  behind.push(renderEl(el('ellipse', { cx: R(tx), cy: R(ty), rx: R(r * 0.19), ry: R(r * 0.24), fill: 'url(#lBody)' })));
+  behind.push(renderEl(el('ellipse', { cx: R(tx + r * 0.04), cy: R(ty + r * 0.06), rx: R(r * 0.13), ry: R(r * 0.16), fill: 'url(#lShade)' })));
+
+  // 头
+  front.push(head({ cx: headAt[0], cy: headAt[1], r: r * 0.92, eyes: 'dot', mouth: 'smile', tilt: 5, turn: 0.5 }));
+
+  // 前爪：压在指针图形上
+  for (const [px, py] of pawAt) {
+    front.push(renderEl(el('ellipse', { cx: R(px), cy: R(py), rx: R(r * 0.29), ry: R(r * 0.22), fill: 'url(#lMuzzle)' })));
+    // 三个脚趾
+    for (const dx of [-0.14, 0, 0.14]) {
+      front.push(renderEl(el('ellipse', {
+        cx: R(px + dx * r), cy: R(py - r * 0.13), rx: R(r * 0.075), ry: R(r * 0.06),
+        fill: '#FFD79A', opacity: 0.85,
+      })));
+    }
+    front.push(renderEl(el('ellipse', { cx: R(px - r * 0.06), cy: R(py - r * 0.04), rx: R(r * 0.1), ry: R(r * 0.07), fill: '#FFFFFF', opacity: 0.22 })));
+  }
+
+  return { behind: behind.join(''), front: front.join('') };
 }
 
 /** 角色脚下的接触阴影 */
@@ -215,11 +292,11 @@ const G = { fill: L.glyphLight, stroke: L.glyph, 'stroke-linejoin': 'round', 'st
 
 /** 经典箭头（tip 在左上） */
 export function arrowGlyph(o = {}) {
-  const { cx = 9.4, cy = 10.2, scale = 1.06, rotate = 0 } = o;
-  const d = 'M -5.9 -9.0 L -5.9 3.4 L -2.7 0.6 L -0.9 4.9 L 1.4 4.0 L -0.4 -0.2 L 3.4 -0.6 Z';
+  const { cx = 9.4, cy = 10.2, scale = 1.06, rotate = 0, outline = 1.9 } = o;
+  const d = 'M -5.9 -9.0 L -5.9 3.4 L -3.1 0.4 L -1.3 4.7 L 1.8 3.6 L 0 -0.4 L 3.4 -0.6 Z';
   return (
     `<g transform="translate(${R(cx)} ${R(cy)}) rotate(${rotate}) scale(${scale})" filter="url(#glyphShadow)">` +
-    renderEl({ tag: 'path', attrs: { d, ...G, 'stroke-width': 1.9 } }) +
+    renderEl({ tag: 'path', attrs: { d, ...G, 'stroke-width': outline } }) +
     `</g>`
   );
 }

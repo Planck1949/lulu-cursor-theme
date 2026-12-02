@@ -21,6 +21,7 @@ import {
   ibeamGlyph,
   moveGlyph,
   noGlyph,
+  draped,
   penGlyph,
   questionGlyph,
   ringGlyph,
@@ -70,9 +71,17 @@ export const cursors = [
     label: '正常选择',
     windowsRole: 'Arrow',
     macIdentifier: 'com.apple.cursor.coregraphics.arrow',
-    hotspot: [3.4, 2.4],
+    hotspot: [2.3, 12.3],
     frames: 1,
-    draw: () => arrowGlyph({ cx: 9.4, cy: 10.2, scale: 1.06 }) + lying(20.4, 17.6, 6.0),
+    draw: () => {
+      const d = draped({
+        cx: 20.6, cy: 19.6, angle: 37, r: 5.85,
+        headAt: [12.4, 11.0],
+        pawAt: [[15.0, 16.9], [17.8, 19.3]],
+        tailAt: null,
+      });
+      return d.behind + arrowGlyph({ cx: 14.6, cy: 22.6, scale: 1.5, rotate: -19, outline: 1.3 }) + d.front;
+    },
   },
 
   // 2 帮助选择 —— 小箭头 + 问号 + 噜噜
