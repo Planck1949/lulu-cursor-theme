@@ -6,6 +6,8 @@
   "type": "module",
   "scripts": {
     "build": "node tools/build.mjs",
+    "trace": "python tools/trace_ref.py --k 6 --eps 0.5",
+    "compare": "node tools/render_traced.mjs && python tools/compare_ref.py",
     "verify": "node tools/verify.mjs",
     "verify:win": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/verify.ps1",
     "preview": "node -e \"require('child_process').exec('start \\\"\\\" dist/预览.html')\""

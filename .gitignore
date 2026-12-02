@@ -2,6 +2,9 @@
 node_modules/
 npm-debug.log*
 
+# 中间产物
+build/
+
 # 系统文件
 Thumbs.db
 
