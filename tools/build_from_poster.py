@@ -15,7 +15,7 @@ import sys
 from collections import deque
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter
 
 sys.stdout.reconfigure(encoding="utf-8")
 
@@ -26,7 +26,7 @@ OUT_DIR = os.path.join(ROOT, "src", "theme", "derived")
 
 COLS = [(18, 205), (234, 421), (450, 637), (666, 853), (882, 1069)]
 ROWS = [(294, 627), (654, 987), (1014, 1347)]
-SIZES = [32, 48, 64]
+SIZES = [32, 48, 64, 96, 128, 192, 256]
 
 
 def extract(card_index):
@@ -117,6 +117,9 @@ def square(arr, side=None):
 
 def resize_rgba(arr, size):
     im = Image.fromarray(arr, "RGBA").resize((size, size), Image.LANCZOS)
+    # 超过源分辨率时轻微锐化，避免放大后发虚
+    if size > max(arr.shape[0], arr.shape[1]):
+        im = im.filter(ImageFilter.UnsharpMask(radius=1.0, percent=70, threshold=2))
     return np.asarray(im).astype(np.uint8)
 
 

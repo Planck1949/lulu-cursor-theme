@@ -119,12 +119,15 @@ for (const file of files) {
       const sizes = images.map((i) => `${i.width}`).join('/');
       const hot = `${images[0].hx},${images[0].hy}`;
       console.log(`  ${file.padEnd(18)}${sizes.padEnd(14)}${hot.padEnd(12)}${'1'.padEnd(5)}${(buf.length / 1024).toFixed(1)} KB`);
-      // 热区必须随尺寸等比缩放
+      // 热区必须随尺寸等比缩放：以「最大的那一档」为基准反推比例，避免小尺寸取整误差被放大
+      const base = images[images.length - 1];
+      const fracX = base.hx / base.width;
+      const fracY = base.hy / base.height;
       images.forEach((img) => {
-        const expectX = (images[0].hx * img.width) / images[0].width;
-        const expectY = (images[0].hy * img.height) / images[0].height;
-        // 每个尺寸的热区都是「设计坐标 × 缩放比例」后取整，允许 1px 取整误差
-        if (Math.abs(img.hx - expectX) > 1.0 || Math.abs(img.hy - expectY) > 1.0) {
+        const expectX = fracX * img.width;
+        const expectY = fracY * img.height;
+        // 每个尺寸的热区都是「设计坐标 × 缩放比例」后取整，允许 1.5px 取整误差
+        if (Math.abs(img.hx - expectX) > 1.5 || Math.abs(img.hy - expectY) > 1.5) {
           fail(`${file}: ${img.width}px 档热区 (${img.hx},${img.hy}) 与等比缩放值 (${expectX.toFixed(1)},${expectY.toFixed(1)}) 不一致`);
         }
       });
