@@ -8,7 +8,7 @@
 //
 // 构建期会自检：热区必须落在不透明像素上、每帧必须有内容，否则直接失败。
 
-import { mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -85,6 +85,15 @@ for (const state of cursors) {
 
   let fileName;
   let bytes;
+  // 若存在从原帖像素直接生成的 .cur（tools/build_from_poster.py），优先用它，做到像素级一致
+  const derived = path.join(ROOT, 'src', 'theme', 'derived', `${state.windowsRole}.cur`);
+  if (state.frames === 1 && existsSync(derived)) {
+    fileName = `${state.windowsRole}.cur`;
+    mkdirSync(cursorDir, { recursive: true });
+    copyFileSync(derived, path.join(cursorDir, fileName));
+    builtWindows.push({ ...state, fileName, bytes: readFileSync(derived).length, source: 'derived' });
+    continue;
+  }
   if (state.frames > 1) {
     fileName = `${state.windowsRole}.ani`;
     bytes = buildAni({
@@ -118,6 +127,17 @@ const pngDir = path.join(macDir, '光标PNG');
 const caps = [];
 for (const state of cursors) {
   const frames = [];
+  const derivedPng = path.join(ROOT, 'src', 'theme', 'derived', `${state.windowsRole}-32.png`);
+  if (state.frames === 1 && existsSync(derivedPng)) {
+    caps.push({
+      identifier: state.macIdentifier,
+      hotspot: [(state.hotspot[0] * MAC_SIZE) / 32, (state.hotspot[1] * MAC_SIZE) / 32],
+      size: [MAC_SIZE, MAC_SIZE],
+      frames: [readFileSync(derivedPng)],
+      duration: 0,
+    });
+    continue;
+  }
   for (let f = 0; f < state.frames; f += 1) {
     const img = renderFrame(state, f, MAC_SIZE);
     const png = encodePng(img);
