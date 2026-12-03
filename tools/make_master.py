@@ -480,6 +480,8 @@ def build_role(cfg):
     dn = cfg.get("denoise", True)
     if dn == "bilateral":
         rgb = cv2.bilateralFilter(crop, 9, 40, 40)
+    elif dn == "bil3":
+        rgb = cv2.bilateralFilter(crop, 3, 12, 12)
     elif dn:
         rgb = denoise(crop, mask)
     else:
@@ -496,8 +498,16 @@ def build_role(cfg):
     #    sr=lanczos 插值 + 轻锐化，线条更硬、更接近原图（适合干净的小尺寸卡片）
     if use_sr:
         if cfg.get("sr", "edsr") == "lanczos":
-            up_rgb = cv2.resize(rgb, (rgb.shape[1] * 4, rgb.shape[0] * 4),
-                                interpolation=cv2.INTER_LANCZOS4)
+            # 放大倍数自适应：只放大到「最大输出档位」够用即可。
+            # 对小素材（如 117px 卡片）硬放大 4 倍是过度上采样——多出来的都是插值，
+            # 反而把围巾分层这类 1~2px 的细节抹平。
+            ys1, xs1 = np.nonzero(mask > 0)
+            src_side = max(ys1.max() - ys1.min() + 1, xs1.max() - xs1.min() + 1) if len(ys1) else max(rgb.shape[:2])
+            factor = float(np.clip(max(SIZES) / float(src_side), 1.0, 4.0))
+            tw = int(round(rgb.shape[1] * factor))
+            th = int(round(rgb.shape[0] * factor))
+            up_rgb = cv2.resize(rgb, (tw, th), interpolation=cv2.INTER_LANCZOS4)
+            print(f"  lanczos ×{factor:.2f}（源精灵 {src_side}px → 母版约 {int(src_side*factor)}px）")
             amt = float(cfg.get("sharpen", 0))
             if amt > 0:
                 blur = cv2.GaussianBlur(up_rgb, (0, 0), 3.0)
@@ -542,7 +552,7 @@ def build_role(cfg):
         np.clip(m_a * 255, 0, 255),
     ]).astype(np.uint8)
     Image.fromarray(master_rgba, "RGBA").save(os.path.join(MASTER_DIR, f"{role}.png"))
-    print(f"  母版 {master_rgba.shape[1]}x{master_rgba.shape[0]}px → src/theme/masters/{role}.png")
+    print(f"  母版 {master_rgba.shape[1]}x{master_rgba.shape[0]}px → {os.path.relpath(MASTER_DIR, ROOT)}/{role}.png")
 
     # ⑥ 各档位：预乘降采样取色 + 4 倍超采样算 alpha
     images = []

@@ -78,7 +78,7 @@ RAIN_ROLES = [
 # 雨天版素材是干净的白底卡片（每格约 117px）：不做 NLM 去噪，
 # 用插值 + 轻锐化放大，抗锯齿带也收窄——否则放大到 256 会比原帖更糊。
 for _r in RAIN_ROLES:
-    _r.update(denoise="bilateral", sr="lanczos", sharpen=0.35, soft_max=0.40)
+    _r.update(denoise="bil3", sr="lanczos", sharpen=0.35, soft_max=0.40)
 
 VARIANTS = {
     "lulu": dict(label="水豚噜噜", roles=LULU_ROLES,
