@@ -374,6 +374,18 @@ def downscale(rgb, alpha, size):
     return rgba.astype(np.uint8)
 
 
+def resize_premul(rgb, alpha, size, interp=cv2.INTER_LANCZOS4):
+    """预乘后一次性重采样到目标尺寸（只经过一次滤波，细节损失最小）。
+    用于「目标尺寸 ≤ 源分辨率」的小档位：此时不需要任何放大，
+    直接从源分辨率缩下来比「先放大到母版再缩」清晰得多。"""
+    a = alpha[..., None]
+    pm = np.concatenate([rgb * a, a * 255.0], axis=2).astype(np.float32)
+    out = cv2.resize(pm, (size, size), interpolation=interp)
+    a2 = np.clip(out[:, :, 3:4] / 255.0, 1e-4, 1)
+    col = np.clip(out[:, :, :3] / a2, 0, 255)
+    return np.dstack([col, out[:, :, 3]]).astype(np.uint8)
+
+
 def make_dib(arr):
     h, w, _ = arr.shape
     header = bytearray(40)
@@ -523,7 +535,7 @@ def build_role(cfg):
         b1 = int(cfg.get("pull_band_1x", 3))
         rgb1p = pull_color(rgb1, mask1, band_px=b1, pull_px=max(2, b1 - 1))
         m1_rgb, m1_a = to_master(rgb1p, alpha1)
-        sdf1 = signed_distance((m1_a > 0.5).astype(np.uint8), band_limit=1, smooth=2.0)
+        sdf1 = signed_distance((m1_a > 0.5).astype(np.uint8), band_limit=1, smooth=1.6)
 
     master_rgba = np.dstack([
         np.clip(m_rgb, 0, 255),
@@ -536,10 +548,11 @@ def build_role(cfg):
     images = []
     side = m_rgb.shape[0]
     for size in SIZES:
-        if m1_a is not None and size <= m1_a.shape[0]:
-            # 小档位：从原尺寸母版直接降采样（真实像素，最清晰）
-            im = downscale(m1_rgb, m1_a, size)
-            a_smooth = alpha_from_sdf(sdf1, size, m1_a.shape[0],
+        if m1_a is not None and size <= int(round(m1_a.shape[0])):
+            # 小档位：源分辨率 → 目标尺寸，只重采样一次（不经过放大母版）
+            im = resize_premul(m1_rgb, m1_a, size)
+            mac = int(round(m1_a.shape[0]))
+            a_smooth = alpha_from_sdf(sdf1, size, mac,
                                       soft=float(cfg.get("soft_max", 0.75)), super=4)
         else:
             im = downscale(m_rgb, m_a, size)
