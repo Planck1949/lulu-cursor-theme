@@ -1,8 +1,8 @@
-# 「水豚噜噜・鼠标指针主题」· Windows 一键安装
+﻿# 「水豚噜噜・鼠标指针主题」· Windows 一键安装
 #
 # 做三件事：
 #   1. 逐个用 LoadCursorFromFile 验证光标文件（系统能加载才继续，避免把系统设置改坏）
-#   2. 备份当前方案与 17 个光标项到 %LOCALAPPDATA%\LuLuCursors\backup.json
+#   2. 备份当前方案与本套全部光标项到 %LOCALAPPDATA%\LuLuCursors\backup.json
 #   3. 写入 HKCU\Control Panel\Cursors 并立刻广播刷新
 
 $ErrorActionPreference = 'Stop'
@@ -72,7 +72,7 @@ if ($broken.Count -gt 0) {
   $broken | ForEach-Object { Write-Host "   - $_" -ForegroundColor Red }
   exit 1
 }
-Write-Host "  ✓ 17 个光标文件全部通过系统校验" -ForegroundColor Green
+Write-Host "  ✓ $($roles.Count) 个光标文件全部通过系统校验" -ForegroundColor Green
 
 # ---- 2. 备份 ---------------------------------------------------------------
 if (-not (Test-Path $backupDir)) { New-Item -ItemType Directory -Path $backupDir -Force | Out-Null }
@@ -98,7 +98,7 @@ Set-ItemProperty -Path $regPath -Name '(default)' -Value $schemeName
 Write-Host "  ✓ 已切换到「$schemeName」方案并立即生效" -ForegroundColor Green
 Write-Host ''
 Write-Host '  提示：个别已经打开的程序需要重开才会换成新指针。' -ForegroundColor DarkGray
-Write-Host '  想换回去：双击「卸载噜噜光标.bat」。' -ForegroundColor DarkGray
+Write-Host '  想换回去：双击「卸载雨后散步光标.bat」。' -ForegroundColor DarkGray
 Write-Host ''
 
 
