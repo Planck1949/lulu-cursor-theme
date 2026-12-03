@@ -188,6 +188,17 @@ def fill_slits(mask, close_px=22, max_area=2500):
     return ((mask > 0) | (keep > 0)).astype(np.uint8)
 
 
+def unmix_bg(rgb, alpha, bg, min_a=0.15):
+    """按 alpha 反解混色：源图的抗锯齿边本身就是「图形色 + 底色」的混合物。
+       C_obs = a*C_true + (1-a)*C_bg  →  C_true = (C_obs - (1-a)*C_bg) / a
+    小素材的混色环有 1~2 源像素宽，取色（pull_color）够不到那么深，
+    反解则能把整圈还原成图形本色——深色底上就不会再多出一条浅色「重影」。
+    """
+    a = np.clip(alpha, min_a, 1.0)[..., None].astype(np.float32)
+    out = (rgb.astype(np.float32) - (1.0 - a) * np.asarray(bg, np.float32).reshape(1, 1, 3)) / a
+    return np.clip(out, 0, 255)
+
+
 def pull_color(rgb, mask, band_px=12, pull_px=9):
     """沿「向内的法线」取样，替换掉边缘被米黄底污染的那圈颜色。
 
@@ -544,7 +555,11 @@ def build_role(cfg):
 
     # ③ 去暗点 + 沿内法线取色（去掉描边外侧被米黄底污染的那圈）
     rgb = despeckle(rgb, alpha)
-    rgb = pull_color(rgb, mask, band_px=p_band, pull_px=p_pull)
+    if cfg.get("unmix"):
+        # 小素材：混色环厚，直接反解比取色干净
+        rgb = unmix_bg(rgb, alpha, bg)
+    else:
+        rgb = pull_color(rgb, mask, band_px=p_band, pull_px=p_pull)
 
     # ④ 母版：裁内容框 + 正方形 + 1.5% 透明边距（尖端不贴边）
     m_rgb, m_a = to_master(rgb, alpha)
