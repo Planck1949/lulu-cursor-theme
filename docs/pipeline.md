@@ -96,3 +96,26 @@ ref3.jpg（5×3 卡格，每格 111px）┘                                   �
 
 直接读 `src/theme/derived/*-256.png` 生成，保证一览图和真正装进系统的光标一致。
 （`tools/build.mjs` 那条线的一览图是 SVG 矢量渲染的，和位图产物不是一回事，不要用它当预览。）
+
+## 七、第二套主题「雨后散步」（雨天版）
+
+素材来自另一篇帖子《雨停啦，跟着噜噜去散步☔》的第 1 张 15 格总表，
+逐格裁好放在 `reference/poster/rain/*.png`（每格 236×130 左右，白底）。
+
+```bash
+python tools/pipeline.py --variant rain --all        # 出 15 个 .cur
+python tools/make_preview.py --variant rain          # 出 docs/preview-rain.png
+```
+
+产物目录：`src/theme/rain/{masters,derived}`；
+安装包：`dist/Windows/水豚噜噜・雨后散步/`。
+
+裁格的两个坑（都踩过）：
+
+| 症状 | 根因 | 修法 |
+|---|---|---|
+| 雨靴被切掉一截 | 裁剪下边界压在图形上 | 按标签胶囊的上沿定位：`bottom = 标签顶 - 4` |
+| 每格里混进上一行的标签文字 | 固定高度向上裁会跨过上一行标签 | 上边界取 `上一行标签顶 + 36`，再按最低高度兜底 |
+
+这套素材每格只有约 117px，比原版主视觉的 464px 小，
+所以 256 档会偏软——但帖子里标的尺寸本来就是 32/48/64，实际使用足够。

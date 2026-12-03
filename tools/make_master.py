@@ -440,7 +440,9 @@ def build_role(cfg):
     os.makedirs(OUT_DIR, exist_ok=True)
 
     poster = Image.open(os.path.join(POSTER_DIR, src_name)).convert("RGB")
-    if box_arg.startswith("card"):
+    if box_arg == "full":
+        box = (0, 0, poster.width, poster.height)   # 整张素材就是这一格
+    elif box_arg.startswith("card"):
         idx = int(box_arg[4:]) - 1
         r, c = divmod(idx, 5)
         x0, x1 = CARD_COLS[c]
@@ -555,6 +557,7 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 
 
 
