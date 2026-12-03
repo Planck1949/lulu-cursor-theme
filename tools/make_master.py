@@ -461,14 +461,37 @@ def build_role(cfg):
     mask = smooth_mask(
         fill_slits(refine_mask(crop, mask, bg=bg, rim_px=4, flat=flat), close_px=5, max_area=160),
         sigma=1.2)
-    rgb = denoise(crop, mask)
+    # denoise 三档：
+    #   True/"nlm"  NLM，压 JPEG 噪点（源图颗粒重时用）
+    #   "bilateral" 保边滤波，抹平色块又不糊线条（干净小卡片 + 轻锐化时用）
+    #   False       不去噪（源图本身干净）
+    dn = cfg.get("denoise", True)
+    if dn == "bilateral":
+        rgb = cv2.bilateralFilter(crop, 9, 40, 40)
+    elif dn:
+        rgb = denoise(crop, mask)
+    else:
+        rgb = crop.copy()
     alpha = alpha_from_color(rgb, mask, bg)
     print(f"  抠图：掩码 {int(mask.sum())} px｜alpha 半透明像素 "
           f"{int(((alpha > 0.05) & (alpha < 0.95)).sum())}")
 
-    # ② EDSR ×4 超分，放大后再重算一遍掩码与 alpha（此时参数按 4 倍换算）
+    # 放大前先留一份原尺寸状态（双母版要用）
+    rgb1, mask1, alpha1 = rgb.copy(), mask.copy(), alpha.copy()
+
+    # ② ×4 放大，放大后再重算一遍掩码与 alpha（此时参数按 4 倍换算）
+    #    sr=edsr   模型超分，细节偏平滑（适合大尺寸、带压缩噪点的源）
+    #    sr=lanczos 插值 + 轻锐化，线条更硬、更接近原图（适合干净的小尺寸卡片）
     if use_sr:
-        up_rgb = super_resolve(rgb)
+        if cfg.get("sr", "edsr") == "lanczos":
+            up_rgb = cv2.resize(rgb, (rgb.shape[1] * 4, rgb.shape[0] * 4),
+                                interpolation=cv2.INTER_LANCZOS4)
+            amt = float(cfg.get("sharpen", 0))
+            if amt > 0:
+                blur = cv2.GaussianBlur(up_rgb, (0, 0), 3.0)
+                up_rgb = cv2.addWeighted(up_rgb, 1 + amt, blur, -amt, 0)
+        else:
+            up_rgb = super_resolve(rgb)
         if up_rgb is not None:
             up_rgb = up_rgb.astype(np.uint8)
             up_mask = cv2.resize(mask.astype(np.float32), (up_rgb.shape[1], up_rgb.shape[0]),
@@ -492,6 +515,16 @@ def build_role(cfg):
     # ⑤ 距离场：带限到源图分辨率 + 高斯平滑（抹掉 0.5 等值线的阶梯）
     sdf = signed_distance(m_mask)
 
+    # ⑤b 双母版：源素材本身很小时（如 117px 卡片），把它 4 倍放大再降采样回去，
+    #     相当于白白过了一遍低通，小尺寸会发糊。所以再留一份「原尺寸母版」，
+    #     凡是比它小的档位都从这份直接降采样——小尺寸才是像素级的清晰。
+    sdf1 = m1_rgb = m1_a = None
+    if cfg.get("dual_master") and rgb1 is not None:
+        b1 = int(cfg.get("pull_band_1x", 3))
+        rgb1p = pull_color(rgb1, mask1, band_px=b1, pull_px=max(2, b1 - 1))
+        m1_rgb, m1_a = to_master(rgb1p, alpha1)
+        sdf1 = signed_distance((m1_a > 0.5).astype(np.uint8), band_limit=1, smooth=2.0)
+
     master_rgba = np.dstack([
         np.clip(m_rgb, 0, 255),
         np.clip(m_a * 255, 0, 255),
@@ -503,8 +536,15 @@ def build_role(cfg):
     images = []
     side = m_rgb.shape[0]
     for size in SIZES:
-        im = downscale(m_rgb, m_a, size)
-        a_smooth = alpha_from_sdf(sdf, size, side, super=4)
+        if m1_a is not None and size <= m1_a.shape[0]:
+            # 小档位：从原尺寸母版直接降采样（真实像素，最清晰）
+            im = downscale(m1_rgb, m1_a, size)
+            a_smooth = alpha_from_sdf(sdf1, size, m1_a.shape[0],
+                                      soft=float(cfg.get("soft_max", 0.75)), super=4)
+        else:
+            im = downscale(m_rgb, m_a, size)
+            a_smooth = alpha_from_sdf(sdf, size, side,
+                                      soft=float(cfg.get("soft_max", 0.75)), super=4)
         if flat:
             # 白底卡片里的十字/I 形只有 1~2 个源像素宽，
             # 纯 SDF 斜坡 + 内缩会把它们磨没 → 用覆盖率取大值保住

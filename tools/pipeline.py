@@ -75,6 +75,11 @@ RAIN_ROLES = [
     dict(role="Hand",        label="链接指针",   src="rain/Hand.png",        box="full", mode="top",    flat=True),
 ]
 
+# 雨天版素材是干净的白底卡片（每格约 117px）：不做 NLM 去噪，
+# 用插值 + 轻锐化放大，抗锯齿带也收窄——否则放大到 256 会比原帖更糊。
+for _r in RAIN_ROLES:
+    _r.update(denoise="bilateral", sr="lanczos", sharpen=0.35, soft_max=0.40)
+
 VARIANTS = {
     "lulu": dict(label="水豚噜噜", roles=LULU_ROLES,
                  masters=os.path.join(ROOT, "src", "theme", "masters"),
