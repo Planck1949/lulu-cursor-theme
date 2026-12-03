@@ -448,6 +448,10 @@ def build_role(cfg):
     # 白底卡片（ref3.jpg）为 True，米黄底主视觉（ref1.jpg）为 False
     flat = bool(cfg.get("flat", False))
     flat = bool(cfg.get("flat", False))   # 白底卡片（ref3）为 True，米黄底主视觉为 False
+    # 默认按 ×4 口径（edsr 分支不变）；lanczos 分支会按实际倍数覆盖
+    k = 1.0
+    p_close, p_area, p_sigma, p_band, p_pull, p_sdfs = 22, 2500, 5.0, 12, 9, 7.0
+
     os.makedirs(MASTER_DIR, exist_ok=True)
     os.makedirs(OUT_DIR, exist_ok=True)
 
@@ -504,6 +508,16 @@ def build_role(cfg):
             ys1, xs1 = np.nonzero(mask > 0)
             src_side = max(ys1.max() - ys1.min() + 1, xs1.max() - xs1.min() + 1) if len(ys1) else max(rgb.shape[:2])
             factor = float(np.clip(max(SIZES) / float(src_side), 1.0, 4.0))
+            # 母版级参数原先都是按 ×4 硬编码的；放大倍数变了就必须同步缩放，
+            # 否则取色带 / 填缝 / 平滑的作用范围会按倍数放大，把 1~2 源像素宽的
+            # 深色描边整个涂掉（表现：描边断成一节一节）。
+            k = factor / 4.0
+            p_close = int(round(22 * k))
+            p_area = int(round(2500 * k * k))
+            p_sigma = 5.0 * k
+            p_band = int(round(12 * k))
+            p_pull = int(round(9 * k))
+            p_sdfs = 7.0 * k
             tw = int(round(rgb.shape[1] * factor))
             th = int(round(rgb.shape[0] * factor))
             up_rgb = cv2.resize(rgb, (tw, th), interpolation=cv2.INTER_LANCZOS4)
@@ -521,21 +535,22 @@ def build_role(cfg):
             up_mask = (up_mask > 0.5).astype(np.uint8)
             rgb = up_rgb
             mask = smooth_mask(
-                fill_slits(refine_mask(up_rgb, up_mask, bg=bg, rim_px=13, flat=flat),
-                           close_px=22, max_area=2500),
-                sigma=5.0)
+                fill_slits(refine_mask(up_rgb, up_mask, bg=bg,
+                                       rim_px=max(3, int(round(13 * k))), flat=flat),
+                           close_px=p_close, max_area=p_area),
+                sigma=p_sigma)
             alpha = alpha_from_color(rgb, mask, bg)
             print(f"  EDSR x4 → {rgb.shape[1]}x{rgb.shape[0]}px｜重算 alpha")
 
     # ③ 去暗点 + 沿内法线取色（去掉描边外侧被米黄底污染的那圈）
     rgb = despeckle(rgb, alpha)
-    rgb = pull_color(rgb, mask, band_px=12, pull_px=9)
+    rgb = pull_color(rgb, mask, band_px=p_band, pull_px=p_pull)
 
     # ④ 母版：裁内容框 + 正方形 + 1.5% 透明边距（尖端不贴边）
     m_rgb, m_a = to_master(rgb, alpha)
     m_mask = (m_a > 0.5).astype(np.uint8)
     # ⑤ 距离场：带限到源图分辨率 + 高斯平滑（抹掉 0.5 等值线的阶梯）
-    sdf = signed_distance(m_mask)
+    sdf = signed_distance(m_mask, smooth=p_sdfs)
 
     # ⑤b 双母版：源素材本身很小时（如 117px 卡片），把它 4 倍放大再降采样回去，
     #     相当于白白过了一遍低通，小尺寸会发糊。所以再留一份「原尺寸母版」，
